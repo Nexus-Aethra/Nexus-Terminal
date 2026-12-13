@@ -14,7 +14,7 @@
  * cancels the active send with SIGINT.
  *
  * The ws upgrade route reuses dsh's own auth
- * (`connection.requestRejection`), so the cookie/token gate matches the
+ * (`connection.admit`), so the cookie/token gate matches the
  * rest of the app. Resize frames are accepted and ignored: dsh's PTY
  * backends fix rows/cols at spawn (§ 5).
  */
@@ -492,9 +492,9 @@ export class DshellTerminalBridge extends Service {
       const route: WebUpgradeRoute = {
         path: '/dshell/pty',
         handler: (req, socket, head) => {
-          const rejection = webCtx.connection.requestRejection(req)
-          if (rejection !== undefined) {
-            rejectUpgrade(socket, rejection)
+          const admission = webCtx.connection.admit(req)
+          if ('rejection' in admission) {
+            rejectUpgrade(socket, admission.rejection)
             return
           }
           wss.handleUpgrade(req as never, socket as never, head, (client) => { this.attachClient(client) })
@@ -1961,7 +1961,7 @@ function windowOutput(
 }
 
 /** Reject one unauthenticated upgrade with dsh's status semantics. */
-function rejectUpgrade(socket: Duplex, status: 401 | 403): void {
+function rejectUpgrade(socket: Duplex, status: 401 | 403 | 503): void {
   const reason = status === 401 ? 'Unauthorized' : 'Forbidden'
   const body = reason.toLowerCase()
   socket.end([

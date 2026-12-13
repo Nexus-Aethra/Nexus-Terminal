@@ -24,6 +24,10 @@ export default defineConfig({
     alias: {
       react: fileURLToPath(new URL('./packages/dshell/mode/node_modules/react', import.meta.url)),
       '@nexus-aethra/dshell-std': fileURLToPath(new URL('./packages/dshell/std/src/index.ts', import.meta.url)),
+      // dsh 0.3.0's ui-primitives package root is a host-side stub (`apply` only);
+      // the components live at the `/client` subpath and its built form is a
+      // browser closure. Source is what a Node spec can render.
+      '@deepseek-ai/dsh-client-ui-primitives': fileURLToPath(new URL('./dsh/packages/client/ui-primitives/src/client/index.ts', import.meta.url)),
     },
   },
   test: {

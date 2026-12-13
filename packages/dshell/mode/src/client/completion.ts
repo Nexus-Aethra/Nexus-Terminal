@@ -441,7 +441,7 @@ function row(
   active: boolean,
   theme: ReturnType<typeof useDshellTheme>,
   onPick: () => void,
-  activeRef: RefObject<HTMLDivElement>,
+  activeRef: RefObject<HTMLDivElement | null>,
   t: (key: DshellModeKey) => string,
 ): ReactElement {
   return createElement('div', {

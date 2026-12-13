@@ -1,7 +1,8 @@
 /** Shared client vocabulary: the per-session mode and the model-directory faces. */
 
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { ModelProviderGroup, ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 
 export type SessionMode = 'shell' | 'agent'
 

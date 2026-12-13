@@ -21,6 +21,9 @@ import { useDshellTheme } from './theme.js'
 import type { TerminalModeClient } from './terminal-mode.js'
 import type { SessionMode } from './types.js'
 
+/** The anchor element Tooltip accepts: all-optional props, handler chaining supplied by the tooltip. */
+type TooltipAnchor = Parameters<typeof Tooltip>[0]['children']
+
 const controlsRowStyle: CSSProperties = { position: 'relative', display: 'flex', alignItems: 'center', gap: 8 }
 
 /**
@@ -684,7 +687,7 @@ export function DshellLeftControls(props: {
     fontSize: 14,
     lineHeight: 1,
   }
-  const modeButton: ReactElement = createElement('button', {
+  const modeButton: TooltipAnchor = createElement('button', {
     type: 'button',
     'data-dshell-control': '',
     style: modeStyle,
@@ -695,15 +698,17 @@ export function DshellLeftControls(props: {
   // selector and the send button need, and the legend is read once, not every
   // time. It is a button so the keyboard can reach it, wrapped in dsh's own
   // tooltip — the same 500ms hover the composer's other controls use.
-  // Typed as a plain element on purpose: Tooltip's anchor contract is a weak
-  // type (every field optional), and the `?` carries no handler for the check to
-  // match on — the tooltip supplies the ones it needs.
-  const legendButton: ReactElement = createElement('button', {
+  // Asserted to Tooltip's anchor on purpose: its contract is a weak type (every
+  // field optional), so an element carrying no handler shares no property with
+  // it — and the tooltip supplies the handlers the check would otherwise want.
+  // React 19 parameterizes ReactElement's props (unknown, not any), which makes
+  // the structural check stricter than the contract is meant to be.
+  const legendButton = createElement('button', {
     type: 'button',
     'data-dshell-control': '',
     style: controlStyle,
     'aria-label': legend,
-  }, createElement(IconQuestionOutlineRegular, { size: 14 }))
+  }, createElement(IconQuestionOutlineRegular, { size: 14 })) as unknown as TooltipAnchor
   // The way into full screen is NOT here: it is `/fullscreen`, for the same
   // reason the mode switch is a command — a control that is used once does not
   // deserve a place in the row the model selector and the send button share.
