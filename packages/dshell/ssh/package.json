@@ -58,6 +58,8 @@
     "lib/client/admin.js",
     "lib/client/card-styles.js",
     "lib/client/card.js",
+    "lib/client/credential-pick.js",
+    "lib/client/helper-copy.js",
     "lib/client/index.js",
     "lib/client/locales.js",
     "lib/client/nav-icon.js",

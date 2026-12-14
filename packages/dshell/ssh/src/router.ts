@@ -594,6 +594,10 @@ export class SshRouter {
         state: 'absent',
         expected: artifact.hash,
         message: this.t('install.noNode'),
+        // Said structurally as well as in prose: the card tells a reader what
+        // still works on this device, and it reads the reason rather than the
+        // sentence to decide that.
+        reason: 'noNode',
       }
     } else {
       const outcome = await deployHelper(device, artifact.path, artifact.hash, probe.home)
@@ -944,7 +948,11 @@ export class SshRouter {
       await this.devices.setHelper(deviceId, {
         state: 'absent',
         expected: artifact.hash,
+        // Either the probe named no usable home or there is no Node at all;
+        // both mean the helper cannot run here, and neither is a deployment
+        // that failed — the shell lane serves such a device perfectly well.
         message: this.t('install.noNode'),
+        reason: 'noNode',
       })
       return
     }

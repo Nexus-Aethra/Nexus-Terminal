@@ -71,8 +71,16 @@ describe('a device whose credential sits in a locked group', () => {
     const { groupId } = await sealedDevice(router, '锁定设备')
     await router.lockGroups(groupId)
 
+    // Its own credential, in a group nobody locked: a device cannot be created
+    // without one, and the point here is that another device's locked group
+    // does not reach this save.
+    const group = await router.vault.createGroup('开放的', null)
+    const credential = await router.credentials.save({
+      group: group.id, name: '另一台的口令', kind: 'password', secret: 'p@ss',
+    })
     const other = await router.saveDevice({
-      name: '另一台', host: '10.0.0.2', port: 22, user: 'root', remoteRoot: '/srv', auth: 'key',
+      name: '另一台', host: '10.0.0.2', port: 22, user: 'root', remoteRoot: '/srv',
+      auth: 'password', credentialId: credential.id,
     })
     expect(other.name).toBe('另一台')
     // And a device in a group that is NOT locked still has its connection.
