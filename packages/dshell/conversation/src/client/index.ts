@@ -8,14 +8,34 @@
  * including stock ones — into the docked layout, which is exactly the native
  * surface this package must now leave alone.
  *
- * So the target, and the auto-activation that steers an opted-in session onto
- * it, exist only while the CURRENT session carries the terminal-mode flag. The
- * flag lives in dshell-mode's browser half and is reached by service key: a
- * composition without it simply never registers the target.
+ * So the target, and the steering that puts an opted-in session onto it, exist
+ * only while the CURRENT session carries the terminal-mode flag. The flag lives
+ * in dshell-mode's browser half and is reached by service key: a composition
+ * without it simply never registers the target.
  *
  * A subsequent `selectView` from the reader (the strip's 会话 tab) takes
- * precedence through the stock path — activation only steers the default, and
- * the strip's selection is a separate per-session preference.
+ * precedence through the stock path — steering only sets the default, and the
+ * strip's selection is a separate per-session preference.
+ *
+ * Two rules the steering has to obey, both learned from the console rather than
+ * from a spec:
+ *
+ *  - **Never steer a Session the client no longer holds.** `activate` is reached
+ *    through `uiConversation.binding(id)`, which throws for an unknown Session —
+ *    out of the HOST's own refresh pass, once per slot tick, because that pass
+ *    walks every conversation it still tracks. The window is ordinary: a session
+ *    is released while its list row is still on screen.
+ *  - **Steer once, and outside that pass.** Telling the host to activate marks
+ *    the view registry dirty, and the registry is what re-runs the restore pass,
+ *    so a steering that ran inside it re-entered itself on every tick. It is
+ *    deferred to a microtask and claimed before it is scheduled.
+ *
+ * Activation alone is also memory-only: dsh changes what the page shows and
+ * writes nothing down, so on the next load its restore path knows nothing about
+ * it and this package has to steer all over again. The choice is therefore
+ * written into dsh's own store document ({@link writeViewPreference}), where the
+ * restore path will find it — and where the reader's draft lives too, which is
+ * why that write merges instead of replacing.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -28,11 +48,14 @@ import type {
   ConversationViewBuilder,
   ConversationViewDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { mainSessionId } from '@nexus-aethra/dshell-std'
+import { mainSessionId, mergeViewPreference } from '@nexus-aethra/dshell-std'
 
 export const name = '@nexus-aethra/dshell-conversation/client'
 
 export const inject = ['uiConversation', 'sessions', 'slots'] as const
+
+/** The Session identity the host's binding API takes. */
+type SessionId = Parameters<ISessions['binding']>[0]
 
 interface TerminalSnapshot {
   readonly rows: readonly never[]
@@ -65,7 +88,31 @@ interface TerminalModeFace {
   subscribe(listener: () => void): () => void
 }
 
-/** Register the `terminal` target and its activation only for opted-in sessions. */
+/** dsh's per-Session conversation store key. The View preference lives inside it. */
+const CONVERSATION_STORE_KEY = 'dsh.conversation'
+
+/**
+ * Write one Session's View preference into dsh's own store document.
+ *
+ * Read-modify-write, through {@link mergeViewPreference}: the same document
+ * carries the reader's unsent draft and any pending view request, so the
+ * preference cannot be the price of them. Best effort — a browser that refuses
+ * storage keeps the activation this page already made.
+ *
+ * @param sessionId - the Session whose preference moves.
+ * @param view - the View id to prefer.
+ */
+function writeViewPreference(sessionId: SessionId, view: string): void {
+  if (typeof localStorage === 'undefined') return
+  const key = `${CONVERSATION_STORE_KEY}.${String(sessionId)}`
+  try {
+    localStorage.setItem(key, mergeViewPreference(localStorage.getItem(key), view))
+  } catch {
+    // Storage refused, full, or disabled: the in-page activation still stands.
+  }
+}
+
+/** Register the `terminal` target and its steering only for opted-in sessions. */
 export function apply(ctx: Context): void {
   // Cast through unknown: the 'sessions' key collides across faces in one
   // tsc program (host SessionStore vs client ISessions); see terminal-bridge.
@@ -85,56 +132,102 @@ export function apply(ctx: Context): void {
   })
 
   ctx.effect(() => {
-    let stop: (() => void) | undefined
-    let held: string | undefined
+    /** Disposer of the registration in force, if any. */
+    let registered: (() => void) | undefined
+    /** Whether the current Session wants the target, which is what the registry follows. */
+    let wants = false
+    /** The Session steering is for; undefined while no Session wants the target. */
+    let held: SessionId | undefined
+    /** The Session this package has already steered onto the target. */
+    let steered: SessionId | undefined
+
+    /** Drop the registration and everything remembered about it. */
+    const release = (): void => {
+      registered?.()
+      registered = undefined
+      wants = false
+      held = undefined
+      steered = undefined
+    }
+
+    /**
+     * Put one Session on the terminal target and write the choice down.
+     *
+     * Called from a microtask, so the host's restore pass has already
+     * finished. The Session is re-checked first: it may have been released in
+     * between, and `binding` throws for one the client no longer holds.
+     *
+     * @param sessionId - the Session the scheduling `sync` claimed.
+     */
+    const steer = (sessionId: SessionId): void => {
+      if (held !== sessionId) return
+      if (sessions.binding(sessionId) === undefined) {
+        steered = undefined
+        return
+      }
+      try {
+        ctx.uiConversation.binding(sessionId).activate(viewDefinition.target)
+      } catch {
+        // The Session's scope is not materialized yet: give the claim back so
+        // the next session-list or view-slot change tries again.
+        steered = undefined
+        return
+      }
+      writeViewPreference(sessionId, viewDefinition.target)
+    }
+
+    /** Follow the flag: register on a transition, steer an unsteered session. */
     const sync = (): void => {
       const current = mainSessionId(Object.values(sessions.list.getSnapshot().byId))
       const wanted = current !== undefined && modes?.isOn(String(current)) === true
-        ? String(current)
+        ? current
         : undefined
-      if (wanted === held) return
-      stop?.()
-      stop = undefined
-      held = wanted
-      if (wanted === undefined) return
-      const disposeRegister = ctx.uiConversation.views.register(viewDefinition)
-      // The terminal target must be the active view or the shell renders the
-      // (empty) chat transcript instead. Re-assert on every session-list and
-      // view-slot change — these subscriptions are registered after
-      // ui-conversation's, so this activation runs last and wins the tick.
-      // `activate` is idempotent (the assembler ignores a target already active).
-      const disposeReconcile = ctx.effect(() => {
-        const reconcile = (): void => {
-          const now = mainSessionId(Object.values(sessions.list.getSnapshot().byId))
-          if (now === undefined || String(now) !== held) return
-          try {
-            ctx.uiConversation.binding(now).activate('terminal')
-          } catch {
-            // Session scope not materialized yet; retry on the next change.
-          }
-        }
-        const disposeList = sessions.list.subscribe(reconcile)
-        const disposeViews = ctx.slots.subscribe('conversation.view', reconcile)
-        reconcile()
-        return () => {
-          disposeList()
-          disposeViews()
-        }
-      }, 'dshell-conversation: open opted-in session into terminal view')
-      stop = () => {
-        disposeReconcile()
-        disposeRegister()
+      // The registry follows the ANSWER, not the Session, and it changes only
+      // when the current Session is KNOWN and does not want the target.
+      //
+      // Both halves of that rule are load-bearing. The ANSWER rather than the
+      // Session: switching between two opted-in Sessions must not touch the
+      // registry at all, because the host re-runs its restore pass over every
+      // conversation it still tracks on each registry change, and a switch
+      // releases the Session it was showing — the pass would then ask for the
+      // binding of a Session that no longer exists, which is the throw this
+      // shape exists to stay out of. KNOWN, because a switch also passes
+      // through a moment with NO current Session (the host releases the one on
+      // screen before it mounts the next), and reading that moment as "a stock
+      // Session" would unregister and re-register inside exactly that window.
+      const wantsTarget = wanted !== undefined
+      const knownStock = current !== undefined && !wantsTarget
+      if (wantsTarget && !wants) {
+        wants = true
+        registered = ctx.uiConversation.views.register(viewDefinition)
+      } else if (knownStock && wants) {
+        wants = false
+        registered?.()
+        registered = undefined
+        steered = undefined
       }
+      held = wanted
+      if (wanted === undefined || wanted === steered) return
+      // Claim before scheduling: a registration or a list change that lands in
+      // between must not schedule a second steering.
+      steered = wanted
+      queueMicrotask(() => { steer(wanted) })
     }
+
     resync = sync
     const disposeList = sessions.list.subscribe(sync)
+    // The host re-runs its restore pass whenever a View registers or unregisters,
+    // which is exactly when an unsteered Session is worth steering. The `steered`
+    // claim keeps that from becoming the loop it once was.
+    const disposeViews = ctx.slots.subscribe('conversation.view', sync)
     const disposeModes = modes?.subscribe(sync)
     sync()
     return () => {
       resync = undefined
       disposeList()
+      disposeViews()
       disposeModes?.()
-      stop?.()
+      release()
     }
   }, 'dshell-conversation: terminal target for opted-in sessions')
 }

@@ -156,17 +156,11 @@ function gated<S extends { modes: TerminalModeClient; sessionId: SessionId | und
   }
 }
 
-/**
- * Point one session's stored view preference at a view id, read-modify-write,
- * so the session opens on the terminal instead of dsh's chat fallback.
- *
- * The key and document shape are ui-conversation's own persistence format
- * (`dsh.conversation.<sessionId>`, a JSON object with a `view` member); the
- * store materializes from it after this write, which is what makes the choice
- * stick for a session the reader switches back into.
- * @param sessionId - session whose preference moves.
- * @param view - view id to prefer.
- */
+// The stored View preference a session opens on is written by
+// dshell-conversation's browser half (`writeViewPreference` there): the target,
+// the store key and the merge rule all belong to the package that owns the View,
+// and this half only answers whether terminal mode is on. What used to sit here
+// was the doc comment for that function with the function itself already gone.
 
 /**
  * `/shell`, `/agent` and `/fullscreen` as first-class client commands. They are

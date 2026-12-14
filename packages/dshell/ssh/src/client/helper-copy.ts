@@ -9,9 +9,10 @@
  *
  * The no-Node case earns its own sentence. The generic shape — `<label> ·
  * <message>` — buries the one fact that decides what the reader does next: the
- * device still works, only the file panel does not. A deployment offered on
- * such a device is a loop that ends where it started, which is what the row's
- * button is disabled for.
+ * device still works, but every file operation and command costs its own shell
+ * round trip, because the helper IS the Node process this device cannot run.
+ * A deployment offered on such a device is a loop that ends where it started,
+ * which is what the row's button is disabled for.
  */
 
 import type { DshellSshKey } from './locales.js'

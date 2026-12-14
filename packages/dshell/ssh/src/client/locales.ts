@@ -48,8 +48,8 @@ export const zh = {
   // helper cannot run there at all, and saying which lane survives is the whole
   // point of the line. It reads as one sentence because a reader scanning rows
   // needs the three facts in one place: what is missing, what is off, what works.
-  'device.helperNoNode': 'helper 未部署 · 设备上没有 node：文件面板与 RPC 不可用，终端与命令仍走 shell',
-  'device.helperNoNodeHint': '装上 node 后点「部署 helper」即可启用文件面板（Debian/Ubuntu：sudo apt install -y nodejs）',
+  'device.helperNoNode': 'helper 未部署 · 设备上没有 node：RPC 通道不可用，文件面板与命令改走 shell 通道，每次操作一条命令',
+  'device.helperNoNodeHint': '装上 node 后点「部署 helper」即可切到 RPC 通道，文件操作更快（Debian/Ubuntu：sudo apt install -y nodejs）',
   'device.installDisabledNoNode': '这台设备没有 node，部署会停在同一个地方；先装 node',
   'form.namePlaceholder': '名称，例如 构建机',
   'form.hostPlaceholder': 'host 或 IP',
@@ -142,8 +142,8 @@ export const en = {
   'device.helperState.absent': 'helper not deployed',
   'device.helperState.present': 'helper deployed',
   'device.helperState.mismatch': 'helper digest mismatch',
-  'device.helperNoNode': 'helper not deployed · the device has no node: the file panel and RPC are unavailable; the terminal and commands still run over the shell',
-  'device.helperNoNodeHint': 'Install node, then click “Deploy helper” to enable the file panel (Debian/Ubuntu: sudo apt install -y nodejs)',
+  'device.helperNoNode': 'helper not deployed · the device has no node: the RPC lane is unavailable, so the file panel and commands run over the shell lane, one command per operation',
+  'device.helperNoNodeHint': 'Install node, then click “Deploy helper” to move onto the RPC lane, where file operations are faster (Debian/Ubuntu: sudo apt install -y nodejs)',
   'device.installDisabledNoNode': 'This device has no node, so a deploy would stop in the same place; install node first',
   'form.namePlaceholder': 'Name, e.g. build machine',
   'form.hostPlaceholder': 'host or IP',
