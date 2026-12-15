@@ -15,6 +15,26 @@ import { DshellDeviceRegistry } from '../src/registry.js'
 
 const translate = (key: string) => key
 
+/**
+ * Give one data root a vault holding a single password credential.
+ *
+ * A device cannot be created without a reference any more, so every fixture
+ * that creates one needs something to point at — and the credential lives in
+ * the same directory the store reads, because a reference to a credential in
+ * some other directory is just a string.
+ * @param root - the data root the store will read.
+ * @returns the credential's id.
+ */
+async function credentialIn(root: string): Promise<string> {
+  await mkdir(root, { recursive: true })
+  const vault = new SecretVault(() => root)
+  const group = await vault.createGroup('plain', null)
+  const credential = await new CredentialStore(() => root, vault).save({
+    group: group.id, name: 'pw', kind: 'password', secret: 'hunter2',
+  })
+  return credential.id
+}
+
 describe('DeviceStore helper status', () => {
   it('reads legacy documents that do not carry helper status', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dshell-devices-'))
@@ -33,9 +53,10 @@ describe('DeviceStore helper status', () => {
   it('round-trips a verified helper status and keeps it across reloads', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dshell-devices-'))
     await mkdir(root, { recursive: true })
+    const credentialId = await credentialIn(root)
     const store = new DeviceStore(() => root, new CredentialStore(() => root, new SecretVault(() => root)), new DshellDeviceRegistry())
     const saved = await store.save({
-      name: 'device-1', host: '10.0.0.2', port: 22, user: 'pi', remoteRoot: '~/app', auth: 'key',
+      name: 'device-1', host: '10.0.0.2', port: 22, user: 'pi', remoteRoot: '~/app', auth: 'key', credentialId,
     }, translate)
     expect(saved.helper).toBeUndefined()
 
@@ -62,9 +83,10 @@ describe('DeviceStore helper status', () => {
   it('retires helper status when the connection string changes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dshell-devices-'))
     await mkdir(root, { recursive: true })
+    const credentialId = await credentialIn(root)
     const store = new DeviceStore(() => root, new CredentialStore(() => root, new SecretVault(() => root)), new DshellDeviceRegistry())
     const saved = await store.save({
-      name: 'device-1', host: '10.0.0.2', port: 22, user: 'pi', remoteRoot: '~/app', auth: 'key',
+      name: 'device-1', host: '10.0.0.2', port: 22, user: 'pi', remoteRoot: '~/app', auth: 'key', credentialId,
     }, translate)
     await writeFile(join(root, 'devices.json'), JSON.stringify({
       devices: [
@@ -95,6 +117,36 @@ describe('DeviceStore helper status', () => {
     const devices = await refreshed.list()
     expect(devices.filter(device => device.builtin !== true)).toHaveLength(1)
     expect(devices[0].helper).toBeUndefined()
+  })
+
+  it('keeps a recorded reason across a reload, and drops one it cannot read', async () => {
+    // The reason is the machine-readable half of the status — the card says
+    // what still works on a device by reading it, not by matching the prose —
+    // so it is validated exactly the way `state` is: a document a hand edit
+    // spoiled must read as "no cause recorded", not hand the card a word it
+    // has no sentence for.
+    const root = await mkdtemp(join(tmpdir(), 'dshell-devices-'))
+    await mkdir(root, { recursive: true })
+    await writeFile(join(root, 'devices.json'), JSON.stringify({
+      devices: [
+        {
+          id: 'no-node', host: '10.0.0.3', user: 'pi', name: '', port: 22, remoteRoot: '~', auth: 'key',
+          helper: { state: 'absent', expected: 'abcd', message: 'no node', reason: 'noNode' },
+        },
+        {
+          id: 'spoiled', host: '10.0.0.4', user: 'pi', name: '', port: 22, remoteRoot: '~', auth: 'key',
+          helper: { state: 'absent', expected: 'abcd', message: 'no node', reason: 'no such reason' },
+        },
+      ],
+    }, null, 2), 'utf8')
+    const store = new DeviceStore(() => root, new CredentialStore(() => root, new SecretVault(() => root)), new DshellDeviceRegistry())
+
+    const devices = await store.list()
+
+    expect(devices.find(device => device.id === 'no-node')?.helper?.reason).toBe('noNode')
+    // Only the reason is dropped: the state beside it still reads.
+    expect(devices.find(device => device.id === 'spoiled')?.helper?.reason).toBeUndefined()
+    expect(devices.find(device => device.id === 'spoiled')?.helper?.state).toBe('absent')
   })
 })
 
@@ -128,13 +180,10 @@ describe('DeviceStore credential references', () => {
     expect(devices[0].hasSecret).toBe(false)
   })
 
-  it('stores no reference when the form clears one, and derives the login method when it sets one', async () => {
+  it('derives the login method from the credential, and clears a reference only on an edit', async () => {
     const { store, credentialId } = await storeWithCredential()
 
-    const cleared = await store.save({ ...base, auth: 'key', credentialId: '' }, translate)
-    expect(cleared.credentialId).toBeUndefined()
-    expect(cleared.hasSecret).toBe(false)
-
+    // A create must name one, so the first write is the device already attached.
     const attached = await store.save({ ...base, credentialId }, translate)
     expect(attached.credentialId).toBe(credentialId)
     expect(attached.hasSecret).toBe(true)
@@ -142,8 +191,26 @@ describe('DeviceStore credential references', () => {
     // though the submitted auth said key.
     expect(attached.auth).toBe('password')
 
-    const back = await store.save({ ...base, credentialId: '' }, translate)
-    expect(back.credentialId).toBeUndefined()
-    expect(back.hasSecret).toBe(false)
+    // Clearing is the EDIT form's action: the reference goes, the device stays,
+    // and it falls back to whatever inline secret it holds (here: none).
+    const cleared = await store.save({ ...base, id: attached.id, auth: 'key', credentialId: '' }, translate)
+    expect(cleared.credentialId).toBeUndefined()
+    expect(cleared.hasSecret).toBe(false)
+
+    const back = await store.save({ ...base, id: attached.id, credentialId }, translate)
+    expect(back.credentialId).toBe(credentialId)
+  })
+
+  it('refuses to create a device that names no credential at all', async () => {
+    const { store } = await storeWithCredential()
+
+    // The rule behind the empty-pick bug: a device stores a REFERENCE, so one
+    // created without it has no identity to offer — the transport never reaches
+    // for an ambient identity — and the only future it has is a failed test.
+    const refusal = await store.save({ ...base, auth: 'key' }, translate)
+      .catch((error: unknown) => error)
+    expect((refusal as Error).message).toBe('error.credentialRequired')
+    // Refused means not written: no row at all, not a row without a reference.
+    expect((await store.list()).filter(device => device.builtin !== true)).toHaveLength(0)
   })
 })

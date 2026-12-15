@@ -149,7 +149,7 @@ export interface UpstreamSurface {
 /** The files the reader needs, relative to a dsh checkout root. */
 export const UPSTREAM_SURFACE_FILES = {
   /** SERVICE_API and INHERITED_CTX_API. */
-  services: 'packages/extensions/tool-cordis/src/api-catalog.ts',
+  services: 'packages/extensions/cordis-host-runner/src/api-catalog.ts',
   /** The generated ClientSlotEntry list naming every SlotMap key. */
   slots: 'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
   /** KNOWN_SESSION_EVENT_TYPES. */

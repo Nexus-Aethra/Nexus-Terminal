@@ -44,6 +44,13 @@ export const zh = {
   'device.helperState.absent': 'helper 未部署',
   'device.helperState.present': 'helper 已部署',
   'device.helperState.mismatch': 'helper 摘要不一致',
+  // A device with no Node is not a device that merely lacks a deployment: the
+  // helper cannot run there at all, and saying which lane survives is the whole
+  // point of the line. It reads as one sentence because a reader scanning rows
+  // needs the three facts in one place: what is missing, what is off, what works.
+  'device.helperNoNode': 'helper 未部署 · 设备上没有 node：RPC 通道不可用，文件面板与命令改走 shell 通道，每次操作一条命令',
+  'device.helperNoNodeHint': '装上 node 后点「部署 helper」即可切到 RPC 通道，文件操作更快（Debian/Ubuntu：sudo apt install -y nodejs）',
+  'device.installDisabledNoNode': '这台设备没有 node，部署会停在同一个地方；先装 node',
   'form.namePlaceholder': '名称，例如 构建机',
   'form.hostPlaceholder': 'host 或 IP',
   'form.portPlaceholder': '端口 22',
@@ -91,7 +98,14 @@ export const zh = {
   'vault.pickFromDisk': '从 ~/.ssh 选一把',
   'vault.picking': '正在读取 ~/.ssh…',
   'form.credentialLabel': '登录凭据',
-  'form.vaultEmpty': '保险箱里还没有凭据，可在下方「凭据保险箱」中添加；留空则该设备没有可用凭据，无法登录。',
+  // Shown whenever a NEW device has no credential selected — vault empty or
+  // vault full. It used to say the vault was empty, which vanished the moment
+  // it wasn't, leaving no signal at all that a pick was still required.
+  'form.credentialRequired': '这台设备没有凭据就无法登录：先在下面的保险箱建一个，再选中它',
+  'form.credentialRequiredError': '还没选凭据，设备没有登录身份',
+  'form.credentialMissingError': '选中的凭据已不在保险箱里，请重新选一条，或清空凭据引用',
+  'form.credentialPicked': '已选凭据：{name}（{kind}），登录方式随凭据',
+  'form.credentialAutoPicked': '保险箱里只有这一条凭据，已自动选中；换别的点上面任意一条',
   'form.clearCredential': '清除',
   'form.submitAdd': '添加设备',
   'form.submitSave': '保存修改',
@@ -129,6 +143,9 @@ export const en = {
   'device.helperState.absent': 'helper not deployed',
   'device.helperState.present': 'helper deployed',
   'device.helperState.mismatch': 'helper digest mismatch',
+  'device.helperNoNode': 'helper not deployed · the device has no node: the RPC lane is unavailable, so the file panel and commands run over the shell lane, one command per operation',
+  'device.helperNoNodeHint': 'Install node, then click “Deploy helper” to move onto the RPC lane, where file operations are faster (Debian/Ubuntu: sudo apt install -y nodejs)',
+  'device.installDisabledNoNode': 'This device has no node, so a deploy would stop in the same place; install node first',
   'form.namePlaceholder': 'Name, e.g. build machine',
   'form.hostPlaceholder': 'host or IP',
   'form.portPlaceholder': 'Port 22',
@@ -176,7 +193,11 @@ export const en = {
   'vault.pickFromDisk': 'Pick one from ~/.ssh',
   'vault.picking': 'reading ~/.ssh…',
   'form.credentialLabel': 'Login credential',
-  'form.vaultEmpty': 'The vault has no credentials yet — add one in the vault below; leaving it empty gives the device no identity at all, so it cannot log in.',
+  'form.credentialRequired': 'This device cannot log in without a credential: add one in the vault below, then select it',
+  'form.credentialRequiredError': 'No credential selected yet — the device has no login identity',
+  'form.credentialMissingError': 'The selected credential is no longer in the vault; pick another one or clear the reference',
+  'form.credentialPicked': 'Credential: {name} ({kind}); the login method follows the credential',
+  'form.credentialAutoPicked': 'The vault holds only this credential, so it was selected automatically; click any chip above to choose another',
   'form.clearCredential': 'Clear',
   'form.submitAdd': 'Add device',
   'form.submitSave': 'Save changes',

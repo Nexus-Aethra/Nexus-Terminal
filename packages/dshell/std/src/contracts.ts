@@ -727,6 +727,27 @@ export interface DeviceHelperStatus {
   readonly path?: string
   /** Last check's verbatim result; empty on `absent` with no attempt. */
   readonly message: string
+  /**
+   * Why the helper cannot be used, when the check could tell — the
+   * machine-readable half of {@link message}.
+   *
+   * `message` is prose in the host's own language, and a surface that reads it
+   * to decide what to draw is matching sentences: a device with no Node is not
+   * a device with a missing file, and only one of them can be fixed by
+   * deploying again. The vocabulary is small for the same reason a kind is:
+   *
+   *  - `noNode` — the device has no Node executable, so no helper can run
+   *    there. The shell lane is untouched: commands and the terminal still work.
+   *  - `probeFailed` — the pre-install probe could not read the device (a
+   *    failed `exec`, an answer that named no usable home).
+   *  - `digestMissing` — the probe answered and there is simply no helper file
+   *    at the path this build would deploy to.
+   *
+   * Absent when no check could tell, which is not `noNode`: a document written
+   * before this field existed reads as "cause unknown" rather than as a device
+   * that needs Node installed.
+   */
+  readonly reason?: 'noNode' | 'probeFailed' | 'digestMissing' | undefined
 }
 
 /** One configured device as the UI sees it — never includes secret material. */

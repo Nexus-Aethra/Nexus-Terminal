@@ -33,6 +33,7 @@
     "lib/session-view.js",
     "lib/shell-line.js",
     "lib/storage.js",
+    "lib/view-preference.js",
     "lib/types/**/*.d.ts"
   ],
   "publishConfig": {

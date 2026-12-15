@@ -153,6 +153,11 @@ function readHelperStatus(raw: unknown): DeviceHelperStatus | undefined {
   if (state !== 'absent' && state !== 'present' && state !== 'mismatch') return undefined
   const message = typeof helper.message === 'string' ? helper.message : ''
   const status: Record<string, unknown> = { state, message }
+  // The reason is checked the way `state` is, and for the same reason: a
+  // hand-edited document must read as "no cause recorded" rather than hand a
+  // surface a word it has no sentence for.
+  const reason = helper.reason
+  if (reason === 'noNode' || reason === 'probeFailed' || reason === 'digestMissing') status.reason = reason
   if (typeof helper.onDevice === 'string') status.onDevice = helper.onDevice
   if (typeof helper.expected === 'string') status.expected = helper.expected
   if (typeof helper.path === 'string') status.path = helper.path
@@ -237,6 +242,13 @@ export class DeviceStore {
   /**
    * Create or update one device. A supplied key replaces the stored one; an
    * empty key removes it; an omitted key leaves it alone.
+   *
+   * A CREATE must name a credential: a device stores a reference, never a
+   * secret, so one created without it has no identity to offer and can only
+   * fail to log in. An EDIT may still clear the reference — that is how a
+   * device that carried its own inline secret stays usable — so clearing is
+   * the edit form's action, not the create form's.
+   *
    * @param input - the submitted device; `id` absent means create.
    * @param t - this package's bound host copy, for the refusals below.
    * @returns the saved view.
@@ -255,6 +267,14 @@ export class DeviceStore {
     // nothing). Normalizing here keeps the document free of them; records
     // written before this still read correctly through {@link referenceOf}.
     const credentialId = input.credentialId === '' ? undefined : input.credentialId
+    // A device with no reference has nothing to authenticate with — the
+    // transport never reaches for an ambient identity — so creating one is
+    // refused here rather than written and left to fail at the first test. The
+    // card refuses the same submission before spending a request; this is the
+    // rule itself, so a route, a script or a future surface cannot skip it.
+    if (input.id === undefined && credentialId === undefined) {
+      throw new Error(t('error.credentialRequired'))
+    }
     // A device pointed at a credential logs in the way that credential says: a
     // key credential means key auth, a password credential means password auth.
     // Deriving it here rather than trusting the caller keeps a mismatched pair

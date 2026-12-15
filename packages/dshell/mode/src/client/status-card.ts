@@ -36,7 +36,8 @@ import type { DshellModeKey } from './locales.js'
 import { useDshellTheme, type Theme } from './theme.js'
 import type { TerminalModeClient } from './terminal-mode.js'
 import { sessionStatusSeat } from './session-status.js'
-import { cpuPercent, deviceMetricsSeat, memoryAmount } from './device-metrics.js'
+import { cpuPercent, deviceMetricsSeat, memoryAmount, memoryPercent } from './device-metrics.js'
+import { statusHeadline } from './status-headline.js'
 import type { SshSeat } from './block-view.js'
 import { CONNECTING_GRACE_MS } from './connection-notice.js'
 
@@ -719,12 +720,13 @@ export function StatusChip(props: StatusChipProps): ReactElement | null {
     ? []
     : pipeState.links.filter(entry => entry.a === sessionId || entry.b === sessionId)
 
-  // The one line the collapsed card shows: the newest thing that is happening,
-  // in the order a reader would ask about it — the phase of a written plan
-  // first, since it is short and is what the reader last saw the agent do. A
-  // quiet session says so and stays openable: the card is the session's status
-  // surface, and its rows are worth reaching even when nothing is running.
-  const headline =
+  // The activity half of the collapsed line: the newest thing that is
+  // happening, in the order a reader would ask about it — the phase of a
+  // written plan first, since it is short and is what the reader last saw the
+  // agent do. A quiet session says so and stays openable: the card is the
+  // session's status surface, and its rows are worth reaching even when nothing
+  // is running. The machine's own figures are appended to this below.
+  const activityLine =
     running ? `◐ ${activeTodo?.content ?? activity ?? t('status.working')}`
       : waiting.length > 0 ? `⏸ ${t('status.waiting', { peer: peerTitle(waiting[0]?.to ?? '') })}`
         : activeTodo !== undefined ? `◐ ${activeTodo.content}`
@@ -748,6 +750,15 @@ export function StatusChip(props: StatusChipProps): ReactElement | null {
   const memoryFraction = reading === undefined || reading.memory.total <= 0
     ? undefined
     : Math.min(1, reading.memory.used / reading.memory.total)
+
+  // The collapsed line carries the machine's two figures as well: the reader
+  // asked for them where the chip is, not one click behind it. The composition
+  // (and the rule that no reading means no segment) is a function in
+  // status-headline.ts, where a spec can state both cases without a DOM; it
+  // draws the SAME reading as the expanded panel — one poll, one seat — so the
+  // two surfaces cannot disagree about a machine.
+  const headline = statusHeadline(activityLine, reading, t)
+
   const idle = !running && activeTodo === undefined && !live && runningChildren === 0
     && pendingTodo === undefined && !dead && !linkBroken && !linkLocked
     && waiting.length === 0 && owed.length === 0
@@ -1085,9 +1096,7 @@ export function StatusChip(props: StatusChipProps): ReactElement | null {
           createElement(Meter, {
             theme,
             label: t('status.resources.memory'),
-            value: cpuPercent({
-              used: memoryFraction, cores: reading.cpu.cores, load1: reading.cpu.load1,
-            }),
+            value: memoryPercent(reading.memory),
             fraction: memoryFraction,
           }),
           line(

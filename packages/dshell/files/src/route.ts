@@ -233,6 +233,44 @@ export function sessionDirectory(
 }
 
 /**
+ * The directory a request starts in, in the world that answers for it.
+ *
+ * Two different kinds of string reach a completion, and telling them apart is
+ * the whole of this function:
+ *
+ *  - The MIRROR (`cwd`) is filled from the world ITSELF — the shell's own OSC
+ *    3008 report, or a `cd` this route resolved through the seam — so it is
+ *    already spelled in that world's namespace. For a session bound to a device
+ *    it is a DEVICE path (`/home/reader/app`), and handing it to
+ *    {@link sessionDirectory} was a real bug: that function's rule is "a
+ *    directory this machine could not have placed in the device's world names no
+ *    place there, so answer with the device's root". The rule is right about the
+ *    session's recorded directory and wrong about a directory the device named
+ *    itself — a device path is never under the local mount — so every Tab in a
+ *    device session listed the device's home whichever directory the shell had
+ *    actually moved to.
+ *  - The session's RECORDED directory (`headerCwd`) is a path on THIS machine,
+ *    created here by the harness, so it is the one value that has to go through
+ *    {@link sessionDirectory}.
+ *
+ * @param routing - the ssh routing seat, when one is composed.
+ * @param sessionId - session whose directory is being asked for.
+ * @param cwd - the composer's mirror, already in the answering world's namespace.
+ * @param headerCwd - the directory the harness recorded, as this machine spells it.
+ * @returns the directory to resolve against, or undefined when neither exists.
+ */
+export function worldCwd(
+  routing: () => TransferRoutingSeat | undefined,
+  sessionId: string,
+  cwd: string | undefined,
+  headerCwd: string | undefined,
+): string | undefined {
+  const mirrored = cwd !== undefined && cwd.length > 0 ? cwd : undefined
+  if (mirrored !== undefined) return mirrored
+  return sessionDirectory(routing, sessionId, headerCwd)
+}
+
+/**
  * Which machine a session's answers come from.
  *
  * Part of every cache key that holds an answer about a world: two sessions on
@@ -428,11 +466,11 @@ async function complete(
   // mirror of it: the bridge reads a local shell's own process cwd, so a `cd`
   // typed in, fed by the file navigator, or spelled in a way the composer's
   // line scanner refuses all land here. The composer's tracked value is the
-  // fallback for a session whose shell cannot be read (a device's `ssh`), and
-  // `~` resolves against that world's home either way.
-  const base = shellCwd ?? sessionDirectory(
-    routing, sessionId, cwd !== undefined && cwd.length > 0 ? cwd : agent.session.header.cwd,
-  )
+  // fallback for a session whose shell cannot be read (a device's `ssh`) — and
+  // it is used AS IT IS, because it came from that world (see `worldCwd`: it is
+  // the session's RECORDED directory, not the mirror, that may need
+  // translating). `~` resolves against that world's home either way.
+  const base = shellCwd ?? worldCwd(routing, sessionId, cwd, agent.session.header.cwd)
   const home = worldHome(routing, sessionId)
   const world = worldOf(routing, sessionId)
   const refine = phase === 'refine'
@@ -493,9 +531,7 @@ async function warm(
   const resolved = await ctx.sessionController.resolveAgent(SessionId(sessionId))
   if ('error' in resolved) return
   const agent = resolved.agent
-  const base = shellCwd ?? sessionDirectory(
-    routing, sessionId, cwd !== undefined && cwd.length > 0 ? cwd : agent.session.header.cwd,
-  )
+  const base = shellCwd ?? worldCwd(routing, sessionId, cwd, agent.session.header.cwd)
   const home = worldHome(routing, sessionId)
   const world = worldOf(routing, sessionId)
   const caret = readShellCaret(line, cursor)
@@ -1005,7 +1041,11 @@ async function resolvePath(
   const resolved = await ctx.sessionController.resolveAgent(SessionId(sessionId))
   if ('error' in resolved) throw new Error(`会话不可用：${resolved.error.code}`)
   const agent = resolved.agent
-  const home = sessionDirectory(routing, sessionId, cwd)
+  // The mirror, not the recorded directory: a `cd` target is relative to where
+  // the shell IS, and for a session on a device that is a device path (see
+  // `worldCwd`). Translating it made `cd ..` in `/var/log` resolve against the
+  // device's home and answer `/`.
+  const home = worldCwd(routing, sessionId, cwd, agent.session.header.cwd)
   const options = home === undefined ? {} : { cwd: home }
   const target = await ctx.agents.withInitiator(
     agent,

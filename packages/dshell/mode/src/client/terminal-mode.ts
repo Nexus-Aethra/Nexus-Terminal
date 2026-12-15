@@ -14,6 +14,7 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
+import { TERMINAL_VIEW_ID } from './view-id.js'
 import {
   DSHELL_TERMINAL_MODE_PATH,
   type TerminalComposerMode, type TerminalModeRequest, type TerminalModeResponse,
@@ -69,6 +70,17 @@ export class TerminalModeClient extends Service {
   }
 
   getSnapshot = (): TerminalModeSnapshot => this.snapshot
+
+  /**
+   * The View tab a terminal session renders through.
+   *
+   * Published on the service rather than left inside the registration so the
+   * one other reader that needs it — the View preference writer in
+   * dshell-conversation — names the same id the tab is registered under. A
+   * preference that spelled a different id resolved to no tab at all, and the
+   * two halves would drift apart again the moment this one moved.
+   */
+  readonly viewId: string = TERMINAL_VIEW_ID
 
   /** Whether one session is a terminal session. */
   isOn(sessionId: string): boolean {

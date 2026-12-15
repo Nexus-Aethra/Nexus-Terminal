@@ -13,10 +13,13 @@
  * one active send at a time, further input queued; Ctrl+C (`\x03`)
  * cancels the active send with SIGINT.
  *
- * The ws upgrade route reuses dsh's own auth
- * (`connection.requestRejection`), so the cookie/token gate matches the
- * rest of the app. Resize frames are accepted and ignored: dsh's PTY
- * backends fix rows/cols at spawn (§ 5).
+ * The ws upgrade route reuses dsh's own auth: the webserver resolves the
+ * route's `auth` policy (default `required`) through Connection's
+ * `webserver/authorize` — source fence plus credential verification — and
+ * hands the admitted Peer to this handler, so the cookie/token gate matches the
+ * rest of the app without this package verifying anything a second time.
+ * Resize frames are accepted and ignored: dsh's PTY backends fix rows/cols at
+ * spawn (§ 5).
  */
 
 import { homedir, userInfo, hostname } from 'node:os'
@@ -491,10 +494,26 @@ export class DshellTerminalBridge extends Service {
       const wss = new WebSocketServer({ noServer: true })
       const route: WebUpgradeRoute = {
         path: '/dshell/pty',
-        handler: (req, socket, head) => {
-          const rejection = webCtx.connection.requestRejection(req)
-          if (rejection !== undefined) {
-            rejectUpgrade(socket, rejection)
+        handler: (req, socket, head, peer) => {
+          // Authorized BEFORE this handler runs. The webserver resolves the
+          // route's `auth` (default `required`) through `webserver/authorize`
+          // — Connection's source fence plus ordered credential verification —
+          // and only then dispatches, handing the admitted Peer in as the fourth
+          // argument. A refusal never reaches here: the deny path writes
+          // 401/403/503 itself and returns before dispatch.
+          //
+          // dshell used to repeat that check with `connection.admit(req)`. In
+          // 0.3.0-rc.1 `admit` reads the `connection.authentication` sub-service
+          // through the CALLER's Cordis fiber, and a fiber that does not declare
+          // that key in `inject` is refused by Cordis instead of being answered:
+          // the call threw, the webserver's dispatch catch destroyed the socket,
+          // and the page saw a failed websocket with no reason and no PTY behind
+          // it. One authorization, performed by the layer that owns it.
+          if (peer === undefined) {
+            // Unreachable under `required`. Kept so that a later change to
+            // `anonymous` cannot silently open a PTY to an unauthenticated
+            // caller: the fail-closed answer stays in this handler.
+            rejectUpgrade(socket, 401)
             return
           }
           wss.handleUpgrade(req as never, socket as never, head, (client) => { this.attachClient(client) })
@@ -1961,7 +1980,7 @@ function windowOutput(
 }
 
 /** Reject one unauthenticated upgrade with dsh's status semantics. */
-function rejectUpgrade(socket: Duplex, status: 401 | 403): void {
+function rejectUpgrade(socket: Duplex, status: 401 | 403 | 503): void {
   const reason = status === 401 ? 'Unauthorized' : 'Forbidden'
   const body = reason.toLowerCase()
   socket.end([

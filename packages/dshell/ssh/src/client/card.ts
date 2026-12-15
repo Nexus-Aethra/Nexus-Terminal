@@ -13,9 +13,10 @@ import {
   type CSSProperties, type ChangeEvent, type ReactElement,
 } from 'react'
 import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import type { DshellSshKey } from './locales.js'
-import type { DeviceAuth, DeviceHelperStatus, DeviceView, TrustedHostKey } from '../protocol.js'
+import type { DeviceAuth, DeviceView, TrustedHostKey } from '../protocol.js'
 import type { SshClientService } from './service.js'
+import { autoPickedCredential, submitRefusal } from './credential-pick.js'
+import { helperDetail, helperLine } from './helper-copy.js'
 import { VaultCard } from './vault-card.js'
 import { actionGroupStyle, actionStyle, bodyStyle, cardStyle, Chevron, descStyle, headTextStyle, headerStyle, helperStyle, openCardStyle, rowStyle, rowTitleStyle, titleStyle } from './card-styles.js'
 // Type-only: pulls this namespace's key merge (`PropsLocale<'dshellSsh'>`).
@@ -28,6 +29,10 @@ const fieldStyle: CSSProperties = {
   padding: '7px 9px', fontSize: 13, outline: 'none',
 }
 const noteStyle: CSSProperties = { fontSize: 12, opacity: 0.65, gridColumn: '1 / -1' }
+/** A requirement still unmet, and the note that explains an automatic pick. */
+const hintStyle: CSSProperties = { fontSize: 12, opacity: 0.65 }
+/** The pick restated in words, one step louder than a hint: it is the state. */
+const echoStyle: CSSProperties = { fontSize: 12, opacity: 0.9 }
 /** The test result: two lines (what answered, then the host key) worth keeping apart. */
 const resultStyle: CSSProperties = {
   ...noteStyle, whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
@@ -88,6 +93,8 @@ const BLANK = {
   name: '', host: '', port: '22', user: '', remoteRoot: '',
   auth: 'key' as DeviceAuth,
   credentialId: '' as string,
+  /** Whether {@link credentialId} was filled in by the card rather than clicked. */
+  autoPicked: false,
 }
 
 /** Field label above the credential picker. */
@@ -134,6 +141,10 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
   const { ssh, t } = props
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(BLANK)
+  // The refusal the form makes on its own, before a request exists. Held beside
+  // the service's `error` rather than instead of it: that one is the host's
+  // answer to something that was sent, and this one is why nothing was.
+  const [formError, setFormError] = useState<string | undefined>(undefined)
   const snapshot = useSyncExternalStore(ssh.subscribe, ssh.getSnapshot)
   // The registry card is about credentials and edits — exactly what a
   // provider's built-in device is not (its rows are derived, its actions are
@@ -146,17 +157,76 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
   const lockedGroup = snapshot.devices
     .map(device => ssh.lockedGroupForDevice(device.id))
     .find(group => group !== undefined)
-  const edit = (field: keyof typeof BLANK, value: string): void => {
+  // The vault's only credential is picked for you, on a form that is creating a
+  // device. Before this, a credential in the vault only removed the "the vault
+  // is empty" hint: nothing said a pick was still owed, the device was saved
+  // with an empty reference, and the first sign of it was a connection test
+  // failing on "no authentication methods".
+  //
+  // Keyed on the vault AND on the two fields the rule reads, so a form that
+  // becomes empty again (a save resetting it) is served without waiting for the
+  // list's identity to change. Handing the form back unchanged once it has a
+  // pick is what keeps the effect from looping: a pick makes the rule answer
+  // "nothing to do", and the second run ends there.
+  useEffect(() => {
+    setForm(current => {
+      const pick = autoPickedCredential(
+        { deviceId: current.id, credentialId: current.credentialId },
+        snapshot.credentials,
+      )
+      return pick === undefined
+        ? current
+        : { ...current, credentialId: pick.credentialId, auth: pick.auth, autoPicked: true }
+    })
+  }, [snapshot.credentials, form.id, form.credentialId])
+  // What the form would submit, asked of the same rule the button's disabled
+  // state uses, so a click and the button can never disagree.
+  const isNew = form.id === undefined
+  const picked = snapshot.credentials.find(credential => credential.id === form.credentialId)
+  // The pick's login method: the credential's own while the vault still holds
+  // it, and the device's stored method otherwise — a credential deleted out of
+  // band leaves its reference behind, and the echo below still has to name one.
+  const kindName = picked?.kind ?? (form.auth === 'password' ? 'password' : 'key')
+  const refusal = submitRefusal({
+    deviceId: form.id, credentialId: form.credentialId, host: form.host, user: form.user,
+  }, snapshot.credentials)
+  const edit = (field: 'name' | 'host' | 'port' | 'user' | 'remoteRoot', value: string): void => {
     setForm(current => ({ ...current, [field]: value }))
+    // Touching the form is the reader answering the refusal; it retires with
+    // the first keystroke rather than waiting for a successful save.
+    setFormError(undefined)
   }
   const pickCredential = (id: string): void => {
-    setForm(current => ({ ...current, credentialId: id }))
+    // A click is the reader choosing, so the note that explains the automatic
+    // pick retires with it.
+    setForm(current => ({ ...current, credentialId: id, autoPicked: false }))
+    setFormError(undefined)
   }
   const submit = (): void => {
+    // Asked again rather than trusting the button's disabled state: a disabled
+    // control is a hint, and a submission that reaches this function through
+    // any other path must not put a request on the wire that the host is going
+    // to refuse anyway.
+    const blocked = submitRefusal({
+      deviceId: form.id, credentialId: form.credentialId, host: form.host, user: form.user,
+    }, snapshot.credentials)
+    if (blocked === 'credential') {
+      setFormError(t('form.credentialRequiredError'))
+      return
+    }
+    if (blocked === 'credentialMissing') {
+      // The reference the form holds is stale: it was picked while the vault
+      // held that credential and the row is gone. Sending it would store a
+      // device that reads as holding a secret and fails on first connection.
+      setFormError(t('form.credentialMissingError'))
+      return
+    }
+    if (blocked !== undefined) return
+    setFormError(undefined)
     // The login method is the credential's, not the form's: a key credential
-    // authenticates by key, a password credential by password. With nothing
-    // picked the device keeps its own method and its own secret, if any.
-    const picked = snapshot.credentials.find(c => c.id === form.credentialId)
+    // authenticates by key, a password credential by password. `picked` is
+    // absent only on an edit whose credential the vault no longer holds, and
+    // such a device keeps the method it was saved with.
     void ssh.save({
       ...form.id === undefined ? {} : { id: form.id },
       name: form.name,
@@ -165,8 +235,10 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
       user: form.user,
       remoteRoot: form.remoteRoot,
       auth: picked?.kind ?? form.auth,
-      // Sent even when empty: clearing the reference is the one way back to a
-      // device that authenticates without a stored credential.
+      // Still sent when empty on an edit: that is how a device goes back to
+      // authenticating with its own inline secret. A create cannot be empty —
+      // the refusal above is only the near half of that rule; the store holds
+      // the far half.
       credentialId: form.credentialId,
     })
     setForm(BLANK)
@@ -181,7 +253,9 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
       remoteRoot: device.remoteRoot,
       auth: device.auth,
       credentialId: device.credentialId ?? '',
+      autoPicked: false,
     })
+    setFormError(undefined)
   }
 
   return createElement('li', {
@@ -227,7 +301,15 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
               onClick: () => { void ssh.test(device.id).catch(() => {}) },
             }, t('device.test')),
             createElement('button', {
-              type: 'button', style: actionStyle, title: t('device.installTooltip'),
+              type: 'button', style: actionStyle,
+              // A device with no Node has nowhere for a helper to run, so a
+              // deployment ends exactly where it started. The action is not
+              // offered, and the tooltip says what would happen rather than
+              // leaving a dead button unexplained.
+              disabled: device.helper?.reason === 'noNode',
+              title: device.helper?.reason === 'noNode'
+                ? t('device.installDisabledNoNode')
+                : t('device.installTooltip'),
               onClick: () => { void ssh.install(device.id).catch(() => {}) },
             }, t('device.install')),
             createElement('button', {
@@ -245,7 +327,7 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
               // The tooltip carries the whole result — the on-device path and
               // both digests. It is diagnostic, so it belongs where a reader
               // goes looking for it rather than on the row.
-              title: helperDetail(device.helper),
+              title: helperDetail(t, device.helper),
             }, helperLine(t, device.helper))
             : null,
           createElement(HostTrustLine, { device, ssh, t }),
@@ -282,8 +364,17 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
           // points at one.
           createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, gridColumn: '1 / -1' } },
             createElement('span', { style: labelStyle }, t('form.credentialLabel')),
+            // A new device with no pick is not a device that can be saved: it
+            // has no identity to offer. The chips alone never said so — with a
+            // credential in the vault the old hint disappeared and nothing took
+            // its place — so the requirement speaks whenever it is unmet, which
+            // is also what tells a reader with two credentials that the choice
+            // is theirs.
+            isNew && form.credentialId === ''
+              ? createElement('span', { style: hintStyle }, t('form.credentialRequired'))
+              : null,
             snapshot.credentials.length === 0
-              ? createElement('span', { style: { fontSize: 12, opacity: 0.65 } }, t('form.vaultEmpty'))
+              ? null
               : createElement('div', { style: chipRowStyle },
                   ...snapshot.credentials.map(credential => createElement('button', {
                     key: credential.id,
@@ -291,16 +382,34 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
                     style: credentialChipStyle(credential.id === form.credentialId),
                     onClick: () => { pickCredential(credential.id) },
                   }, `${credential.name} · ${credential.kind === 'key' ? t('auth.key') : t('auth.password')}`)),
-                  // The way back to a device with no credential at all: it has no
-                  // identity to offer, so it can only fail to log in.
-                  form.credentialId !== ''
+                  // Clearing the reference is the EDIT form's action: a device
+                  // that has one may go back to authenticating with its own
+                  // inline secret, while a new device with no reference cannot
+                  // be created at all.
+                  !isNew && form.credentialId !== ''
                     ? createElement('button', {
                         type: 'button', style: actionStyle, onClick: () => { pickCredential('') },
                       }, t('form.clearCredential'))
                     : null,
                 ),
+            // What the pick MEANS, in words: the chips show which one is
+            // selected, and this says that the login method follows it. It is
+            // also how an automatic pick is visible instead of silent.
+            form.credentialId !== ''
+              ? createElement('span', { style: echoStyle }, t('form.credentialPicked', {
+                name: picked?.name ?? form.credentialId,
+                kind: kindName === 'key' ? t('auth.key') : t('auth.password'),
+              }))
+              : null,
+            form.autoPicked
+              ? createElement('span', { style: hintStyle }, t('form.credentialAutoPicked'))
+              : null,
           ),
-          snapshot.error !== undefined ? createElement('div', { style: errorStyle }, snapshot.error) : null,
+          // The form's own refusal outranks the last host error: it is newer,
+          // and it is about the field the reader is standing in.
+          (formError ?? snapshot.error) !== undefined
+            ? createElement('div', { style: errorStyle }, formError ?? snapshot.error)
+            : null,
           // A locked group is the one refusal this page can act on: the vault
           // below holds the key. The button re-opens that group's unlock box,
           // because the reader may have scrolled past it — or dismissed the
@@ -320,9 +429,12 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
           createElement('button', {
             type: 'button',
             style: primaryStyle,
-            disabled: form.host.trim() === '' || form.user.trim() === '',
+            // Both halves of the rule, from the one function that states them:
+            // the fields every device needs, and the credential a new device
+            // cannot be created without.
+            disabled: refusal !== undefined,
             onClick: submit,
-          }, form.id === undefined ? t('form.submitAdd') : t('form.submitSave')),
+          }, isNew ? t('form.submitAdd') : t('form.submitSave')),
         ),
       )
       : null,
@@ -416,45 +528,3 @@ function shortFingerprint(fingerprint: string | undefined): string {
   return fingerprint.length <= 20 ? fingerprint : `…${fingerprint.slice(-19)}`
 }
 
-/** Pick the right key per state, since template-literal keys are not typed. */function helperLabel(
-  t: (key: DshellSshKey) => string,
-  state: 'absent' | 'present' | 'mismatch',
-): string {
-  return t(`device.helperState.${state}` as DshellSshKey)
-}
-
-/**
- * The helper line the row shows.
- *
- * A successful deployment shows only its label: `已部署到 <path>` restates the
- * label and then spends the line on a path, which is what a reader needs only
- * when something is wrong. Every other state shows its reason, because that is
- * the part that tells the reader what to do next.
- * @param t - this card's bound copy.
- * @param status - the recorded deployment status.
- * @returns the one-line summary.
- */
-function helperLine(
-  t: (key: DshellSshKey) => string,
-  status: DeviceHelperStatus,
-): string {
-  const label = helperLabel(t, status.state)
-  return status.state === 'present' ? label : `${label} · ${status.message}`
-}
-
-/**
- * The diagnostic behind one helper status, for the line's tooltip: the result
- * verbatim plus the on-device path and both digests, whichever the check
- * recorded. Composed from the fields rather than reusing `message`, so the
- * visible line can stay short without dropping anything a reader might need.
- * @param status - the recorded deployment status.
- * @returns one block of text, one fact per line.
- */
-function helperDetail(status: DeviceHelperStatus): string {
-  return [
-    status.message,
-    ...status.path === undefined ? [] : [status.path],
-    ...status.expected === undefined ? [] : [`expected ${status.expected}`],
-    ...status.onDevice === undefined ? [] : [`on device ${status.onDevice}`],
-  ].join('\n')
-}

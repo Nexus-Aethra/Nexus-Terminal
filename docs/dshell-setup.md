@@ -229,6 +229,54 @@ hard load failure outside the dsh dev workflow.
   `banner`/`footer`/`intro` were hoisted out of `outputOptions`. Only
   the nested form survives; see above.
 
+## WSL devices: keeping sshd alive, and coming back
+
+A WSL distribution is not a machine that stays up. WSL reclaims an
+instance once it holds no foreground process, and a reclaimed instance
+takes its sshd with it — including the one listening on 2222 for a
+dshell device. Nothing is broken and nothing needs re-keying: the thing
+that was listening is simply not running any more.
+
+Hold the instance up for the length of a work session by giving it a
+foreground process:
+
+```sh
+wsl -d Ubuntu-24.04 -- bash -lc "sleep infinity"
+```
+
+Run that from Windows and leave the window open. It is the whole
+keepalive, and it is a manual action taken per session — see "Not
+provided on purpose" below.
+
+**Read the symptom before touching anything.** `Connection refused` on
+2222 means the instance is gone: nothing is listening on the port. It is
+*not* a timeout (that is a firewall, or a wrong host) and *not* an
+authentication failure (that is `All configured authentication methods
+failed`, where sshd answered and rejected the credential). The last
+"connected" state on a device row is a cached fact about an earlier
+check, not a live claim about now.
+
+**Come back in this order**, so a failure is attributable to one step
+rather than to three at once:
+
+```sh
+wsl -d Ubuntu-24.04 -- bash -lc "pgrep -a sshd"        # sshd is running
+wsl -d Ubuntu-24.04 -- bash -lc "ss -ltnp | grep 2222" # and listening
+ssh -p 2222 <user>@127.0.0.1                          # no key prompt
+```
+
+Then click **Test** on the device card in dshell: it reports the host
+key it was given and the helper status it found. If the third command
+still asks for a key, the distro's `authorized_keys` is the problem and
+the instance is fine.
+
+**Not provided on purpose.** There is no boot-time autostart — no Task
+Scheduler entry, no scheduled `wsl.exe`, no service wrapper — and
+`.wslconfig` is not modified: `vmIdleTimeout` and its neighbours change
+the lifetime of the shared VM for every distribution on the machine,
+which is a system-wide decision rather than a dshell setting. The
+keepalive command above is the supported way to hold an instance up.
+
 ## Verifying Phase 0
 
 After the build and install steps:

@@ -180,6 +180,19 @@ export function memoryAmount(bytes: number): string {
   return `${String(Math.round(bytes / 1024 ** 2))} MB`
 }
 
+/**
+ * A share of physical memory, as the chip prints it.
+ *
+ * `used / total`, clamped and rounded — the same rule the expanded panel's
+ * memory bar divides by, so the collapsed line and the panel can never disagree
+ * about one machine. A machine that publishes no total says so with the dash
+ * rather than with a confident `0%`: nothing was measured.
+ */
+export function memoryPercent(memory: DshellDeviceMetrics['memory']): string {
+  if (!(memory.total > 0)) return '—'
+  return `${String(Math.round(Math.min(1, memory.used / memory.total) * 100))}%`
+}
+
 /** `used / total`, the form both figures are comparable in. */
 export function memoryPair(memory: DshellDeviceMetrics['memory']): string {
   return `${memoryAmount(memory.used)} / ${memoryAmount(memory.total)}`

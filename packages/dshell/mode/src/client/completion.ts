@@ -204,6 +204,57 @@ const MAX_HISTORY_ITEMS = 60
  */
 const WARM_INSIDE_MS = 2_000
 
+/**
+ * The first word of a `cd` argument, as the shell would read it.
+ *
+ * Quotes GROUP and are dropped, which is what makes `cd 'my notes'` name ONE
+ * directory. Splitting on whitespace took the first fragment instead
+ * (`'/tmp/dshell`), the host could not resolve it, and the composer's mirror then
+ * kept pointing at the directory the shell had just LEFT — so the next Tab
+ * listed a place the reader was no longer standing in. A backslash escapes the
+ * same way, because `cd my\ notes` is the same argument.
+ *
+ * @param text - everything after `cd` on the line.
+ * @returns the first word with its quoting removed, or undefined for no word.
+ */
+function firstCdWord(text: string): string | undefined {
+  let word = ''
+  let quote = ''
+  let started = false
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] ?? ''
+    if (quote.length === 0) {
+      if (char === ' ' || char === '\t') {
+        if (started) return word
+        continue
+      }
+      if (char === "'" || char === '"') {
+        quote = char
+        started = true
+        continue
+      }
+      if (char === '\\') {
+        const escaped = text[index + 1]
+        if (escaped !== undefined) {
+          word += escaped
+          index += 1
+          started = true
+          continue
+        }
+      }
+      word += char
+      started = true
+      continue
+    }
+    if (char === quote) {
+      quote = ''
+      continue
+    }
+    word += char
+  }
+  return started ? word : undefined
+}
+
 /** A `cd` argument the composer can hand to the host, or undefined for none. */
 export function cdTargetOf(line: string): string | undefined | null {
   const trimmed = line.trim()
@@ -213,10 +264,9 @@ export function cdTargetOf(line: string): string | undefined | null {
   // Anything with expansion or chaining is beyond "which directory did we
   // land in": leave the tracked cwd alone rather than guess wrong.
   if (/[$`(){};&|<>]/u.test(rest)) return null
-  const target = rest.startsWith('-') ? undefined : rest.split(/\s/u)[0]
+  const target = rest.startsWith('-') ? undefined : firstCdWord(rest)
   if (target === undefined || target === '' || target === '-') return null
-  const unquoted = target.replace(/^(['"])(.*)\1$/u, '$2')
-  return unquoted
+  return target
 }
 
 /** Create the shared completion state for one browser face. */
@@ -441,7 +491,7 @@ function row(
   active: boolean,
   theme: ReturnType<typeof useDshellTheme>,
   onPick: () => void,
-  activeRef: RefObject<HTMLDivElement>,
+  activeRef: RefObject<HTMLDivElement | null>,
   t: (key: DshellModeKey) => string,
 ): ReactElement {
   return createElement('div', {

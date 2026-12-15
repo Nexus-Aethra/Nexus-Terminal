@@ -159,17 +159,33 @@ describe('a device whose own secret is not on disk any more', () => {
     // path. It read as a broken filesystem, said nothing about what the reader
     // could do about it, and leaked a path that means nothing outside this
     // host. The path stays in `cause`, where a log has it.
+    // The record is the one an older dshell wrote: a device carrying its OWN
+    // secret file, with no reference into the vault. A create cannot produce
+    // one any more — a new device has to name a credential — but such records
+    // are exactly what these files are, and they keep working.
+    const id = 'legacy-self'
+    const stored = join(sshRoot(), 'keys', `${id}.password`)
+    await mkdir(join(sshRoot(), 'keys'), { recursive: true })
+    await writeFile(stored, `${SECRET}\n`, 'utf8')
+    await writeFile(join(sshRoot(), 'devices.json'), JSON.stringify({
+      devices: [{
+        id,
+        name: '自带密钥',
+        host: '10.0.0.9',
+        port: 22,
+        user: 'root',
+        remoteRoot: '/srv',
+        auth: 'password',
+        secretFile: stored,
+      }],
+    }, null, 2), 'utf8')
+
     const router = await settled()
-    const device = await router.saveDevice({
-      name: '自带密钥', host: '10.0.0.9', port: 22, user: 'root', remoteRoot: '/srv',
-      auth: 'password', password: SECRET,
-    })
-    const connection = router.deviceFor(device.id)
+    const connection = router.deviceFor(id)
     if (connection === undefined) throw new Error('the device has no connection')
     expect((await connectConfig(connection)).password).toBe(SECRET)
 
     // The file is removed out of band, the way an operator cleaning up would.
-    const stored = join(sshRoot(), 'keys', `${device.id}.password`)
     await rm(stored, { force: true })
 
     const error = await connectConfig(connection).catch((raised: unknown) => raised)

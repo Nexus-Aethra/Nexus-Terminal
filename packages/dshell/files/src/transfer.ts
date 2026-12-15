@@ -151,10 +151,50 @@ export interface CopyInput {
   readonly overwrite: boolean
 }
 
-/** POSIX basename; both worlds are POSIX, and node's `path` speaks the host's. */
-function baseName(path: string): string {
-  const trimmed = path.replace(/\/+$/u, '')
-  const cut = trimmed.lastIndexOf('/')
+/** The separator set of a POSIX world: a device tree, or this machine on POSIX. */
+export const POSIX_SEPARATORS: readonly string[] = ['/']
+
+/** The separator set of a Windows tree, where both characters really separate. */
+export const WINDOWS_SEPARATORS: readonly string[] = ['/', '\\']
+
+/**
+ * The separators THIS machine's own paths are spelled with.
+ *
+ * Read from the platform rather than assumed, because the two answers differ in
+ * what a backslash MEANS: on Windows it separates, and on a POSIX host it is an
+ * ordinary character a file name may contain — cutting there would corrupt a
+ * name the device is allowed to have.
+ */
+export function hostSeparators(): readonly string[] {
+  return process.platform === 'win32' ? WINDOWS_SEPARATORS : POSIX_SEPARATORS
+}
+
+/**
+ * The last segment of a path, split on the separators its OWN world uses.
+ *
+ * A source path is resolved in its own world, and the two worlds do not spell a
+ * path the same way: a device tree is POSIX, this machine's tree is whatever the
+ * host uses — `C:\Users\…\x.txt` on Windows. Splitting on `/` alone therefore
+ * returned that whole string as the "name", and the device created a file by
+ * exactly that name (in its working directory), which nothing could open again.
+ *
+ * Which separators to cut is the SOURCE world's answer, not the union of both:
+ * `a\b.txt` is one legal POSIX file name, so a device source has to keep its
+ * backslash, while a local source on Windows has to cut at it. `dshell-buffer`
+ * joins with `[/\]` for the mirror-image reason — it composes a path without
+ * knowing which world will read it next.
+ *
+ * Exported for its own tests: the rule is a few lines and was wrong for a year.
+ *
+ * @param path - a path spelled by `separators`' world.
+ * @param separators - the separator characters that world treats as structure.
+ * @returns the final segment, with trailing separators of that set removed.
+ */
+export function baseName(path: string, separators: readonly string[]): string {
+  let trimmed = path
+  while (trimmed !== '' && separators.includes(trimmed.slice(-1))) trimmed = trimmed.slice(0, -1)
+  let cut = -1
+  for (const separator of separators) cut = Math.max(cut, trimmed.lastIndexOf(separator))
   return cut < 0 ? trimmed : trimmed.slice(cut + 1)
 }
 
@@ -348,7 +388,10 @@ export class TransferEngine {
       const info = await this.in(source, () => this.ctx.fs.stat(sourceTarget))
       if (info === undefined) throw new Error(`源不存在：${String(sourceTarget.targetKey)}`)
       const rootPath = String(sourceTarget.targetKey)
-      const name = baseName(rootPath)
+      // The separators come from the world that SPELLED the path: a device
+      // path is POSIX (a backslash there is part of the name), this machine's
+      // path follows the host.
+      const name = baseName(rootPath, source.agent === undefined ? hostSeparators() : POSIX_SEPARATORS)
       if (info.type === 'file') {
         const size = info.size ?? 0
         if (size > MAX_BIG_BYTES) throw new Error(this.tooLarge(name, size))

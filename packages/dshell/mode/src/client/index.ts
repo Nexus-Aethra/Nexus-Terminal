@@ -56,6 +56,7 @@ import { adoptShellHelperSettings, connectShellHelperSettings } from './shell-se
 import { adoptDevicePollSettings, connectDevicePollSettings } from './device-poll.js'
 import { adoptDataDir, connectDataDirSettings } from './data-dir.js'
 import { TerminalModeClient } from './terminal-mode.js'
+import { TERMINAL_VIEW_ID } from './view-id.js'
 import { useTerminalModeOn, type DeviceChoiceSeat } from './terminal-mode-switch.js'
 import { mountTerminalSection } from './terminal-section.js'
 import { DshellRenameDialog, requestRename } from './rename-dialog.js'
@@ -156,17 +157,11 @@ function gated<S extends { modes: TerminalModeClient; sessionId: SessionId | und
   }
 }
 
-/**
- * Point one session's stored view preference at a view id, read-modify-write,
- * so the session opens on the terminal instead of dsh's chat fallback.
- *
- * The key and document shape are ui-conversation's own persistence format
- * (`dsh.conversation.<sessionId>`, a JSON object with a `view` member); the
- * store materializes from it after this write, which is what makes the choice
- * stick for a session the reader switches back into.
- * @param sessionId - session whose preference moves.
- * @param view - view id to prefer.
- */
+// The stored View preference a session opens on is written by
+// dshell-conversation's browser half (`writeViewPreference` there): the target,
+// the store key and the merge rule all belong to the package that owns the View,
+// and this half only answers whether terminal mode is on. What used to sit here
+// was the doc comment for that function with the function itself already gone.
 
 /**
  * `/shell`, `/agent` and `/fullscreen` as first-class client commands. They are
@@ -974,7 +969,6 @@ export function apply(ctx: Context): void {
       if (!result.ok) throw new Error(result.error?.message ?? 'the preset was refused')
     },
   }
-  const TERMINAL_VIEW_ID = 'chat'
   let disposeView: (() => void) | undefined
   let viewSession: string | undefined
   // The workspace registry, read through `ctx.get` because a composition
