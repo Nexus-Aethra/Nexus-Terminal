@@ -209,15 +209,73 @@ export function baseName(path: string, separators: readonly string[]): string {
   return cut < 0 ? trimmed : trimmed.slice(cut + 1)
 }
 
+/**
+ * The separators a world spells its own paths with.
+ *
+ * Asked in one place because two callers need the same answer — `run` to name
+ * the entry a copy lands under, `walk` to cut a child path at its root — and the
+ * two must agree: a second copy of this ternary is how they drift apart, and a
+ * `walk` that cut differently from `run` would put files where the copy's own
+ * name does not describe. The union is wrong for both: a POSIX name may contain
+ * a backslash, so only a Windows source may treat one as structure.
+ */
+function worldSeparators(world: World): readonly string[] {
+  return world.agent === undefined ? hostSeparators() : POSIX_SEPARATORS
+}
+
 /** POSIX join, used only to compose a destination path inside its directory. */
 function joinPath(dir: string, name: string): string {
   return dir.endsWith('/') ? `${dir}${name}` : `${dir}/${name}`
 }
 
-/** The part of `path` under `root`, or undefined when it is not under it. */
-function relativeUnder(root: string, path: string): string | undefined {
-  const base = root.endsWith('/') ? root : `${root}/`
-  return path.startsWith(base) ? path.slice(base.length) : undefined
+/**
+ * The part of `path` under `root`, spelled with the separators of the world that
+ * spelled both.
+ *
+ * The separators have to come from the path's own world rather than from this
+ * process, because a copy's two sides are resolved by different worlds: a
+ * local→device copy on a Windows host asks the host's filesystem, which answers
+ * every child as `E:\…\packages\dshell\files`. Prefixing the root with a
+ * hard-coded `/` therefore matched nothing, `walk` skipped every child, and a
+ * whole directory copy settled as `done` with zero files.
+ *
+ * The answer also has to survive {@link joinPath}, which composes the
+ * DESTINATION path and always joins with `/`, so it comes back with the source
+ * world's other separators folded to `/`: a Windows name cannot contain a
+ * backslash, so nothing a Windows tree returns is lost, while a blanket replace
+ * with no world to ask would rename what a device spelled. A POSIX source keeps
+ * its backslashes, because its separator set holds only `/` — the one character
+ * that world treats as structure.
+ *
+ * Exported for its own tests: the rule is prefix arithmetic a few lines long,
+ * and its one bug was silent — an empty plan is a copy that reports success.
+ *
+ * @param root - the absolute directory the walk started from.
+ * @param path - an absolute path to place under `root`, in the same world.
+ * @param separators - the separator characters that world treats as structure.
+ * @returns the part after `root`, its other separators folded to `/` and the
+ *   ones that follow the root consumed; `''` when `path` is `root` itself, or
+ *   undefined when `path` is not under `root`.
+ */
+export function relativeUnder(root: string, path: string, separators: readonly string[]): string | undefined {
+  let base = root
+  while (base !== '' && separators.includes(base.slice(-1))) base = base.slice(0, -1)
+  // Equality before prefix: `''` is what `run` refuses as "the root", and at a
+  // drive root the root is a prefix of every path on the drive.
+  if (path === base) return ''
+  if (!path.startsWith(base)) return undefined
+  let rest = path.slice(base.length)
+  // A shared prefix is not enough: `E:\a\bc` starts with `E:\a\b` but is a
+  // sibling, so the character right after the root has to separate.
+  if (!separators.includes(rest.slice(0, 1))) return undefined
+  while (rest !== '' && separators.includes(rest.slice(0, 1))) rest = rest.slice(1)
+  // Fold the rest of the source world's separators into the destination's `/`:
+  // `joinPath` appends this part as a path, and a surviving backslash would be
+  // an ordinary character in the POSIX name the device receives.
+  for (const separator of separators) {
+    if (separator !== '/') rest = rest.split(separator).join('/')
+  }
+  return rest
 }
 
 /** The message of a thrown value, for a job's `error`. */
@@ -402,7 +460,7 @@ export class TransferEngine {
       // The separators come from the world that SPELLED the path: a device
       // path is POSIX (a backslash there is part of the name), this machine's
       // path follows the host.
-      const name = baseName(rootPath, source.agent === undefined ? hostSeparators() : POSIX_SEPARATORS)
+      const name = baseName(rootPath, worldSeparators(source))
       if (info.type === 'file') {
         const size = info.size ?? 0
         if (size > MAX_BIG_BYTES) throw new Error(this.tooLarge(name, size))
@@ -470,6 +528,9 @@ export class TransferEngine {
     signal: AbortSignal,
   ): Promise<{ dirs: readonly string[]; files: readonly { relative: string; size: number; target: FsTarget }[]; bytes: number }> {
     const rootPath = String(root.targetKey)
+    // The same answer `run` used to name the copy: every child path below was
+    // spelled by this world, so its separators are what cuts them.
+    const separators = worldSeparators(world)
     const dirs: string[] = []
     const files: { relative: string; size: number; target: FsTarget }[] = []
     let bytes = 0
@@ -480,7 +541,7 @@ export class TransferEngine {
       const children = await this.in(world, () => this.ctx.fs.listDir(level))
       for (const child of children) {
         const childPath = String(child.target.targetKey)
-        const relative = relativeUnder(rootPath, childPath)
+        const relative = relativeUnder(rootPath, childPath, separators)
         if (relative === undefined) continue
         if (child.type === 'directory') {
           dirs.push(relative)
