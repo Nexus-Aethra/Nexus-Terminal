@@ -30,12 +30,12 @@
  *    so a steering that ran inside it re-entered itself on every tick. It is
  *    deferred to a microtask and claimed before it is scheduled.
  *
- * Activation alone is also memory-only: dsh changes what the page shows and
- * writes nothing down, so on the next load its restore path knows nothing about
- * it and this package has to steer all over again. The choice is therefore
- * written into dsh's own store document ({@link writeViewPreference}), where the
- * restore path will find it — and where the reader's draft lives too, which is
- * why that write merges instead of replacing.
+ * Activation is memory-only for the TARGET: dsh changes what the page shows and
+ * writes nothing down, so this package steers again on every load. What the
+ * first screen actually renders is a per-Session View preference dsh's own
+ * restore path reads, and the id it has to name is the TAB's, not the target's
+ * — see {@link writeViewPreference}, which writes that id as a default and
+ * never over a View the reader picked.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -48,7 +48,7 @@ import type {
   ConversationViewBuilder,
   ConversationViewDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { mainSessionId, mergeViewPreference } from '@nexus-aethra/dshell-std'
+import { mainSessionId, defaultViewPreference } from '@nexus-aethra/dshell-std'
 
 export const name = '@nexus-aethra/dshell-conversation/client'
 
@@ -82,31 +82,49 @@ const viewDefinition: ConversationViewDefinition<never, TerminalSnapshot> = {
   isActive: () => true,
 }
 
-/** The flag face this package needs: a read and a wake-up. */
+/**
+ * The mode face this package needs: the flag, a wake-up, and the View tab the
+ * terminal renders through.
+ *
+ * `viewId` travels here rather than being spelled here because the tab and the
+ * stored preference must be one id: a preference naming anything else resolves
+ * to no tab, which is exactly how the first version of this write failed.
+ */
 interface TerminalModeFace {
   isOn(sessionId: string): boolean
   subscribe(listener: () => void): () => void
+  readonly viewId: string
 }
 
 /** dsh's per-Session conversation store key. The View preference lives inside it. */
 const CONVERSATION_STORE_KEY = 'dsh.conversation'
 
 /**
- * Write one Session's View preference into dsh's own store document.
+ * Record the View one opted-in Session is restored on — as a default.
  *
- * Read-modify-write, through {@link mergeViewPreference}: the same document
- * carries the reader's unsent draft and any pending view request, so the
- * preference cannot be the price of them. Best effort — a browser that refuses
- * storage keeps the activation this page already made.
+ * The id is dshell-mode's TAB id (`chat`, the one dsh's own Chat tab registers
+ * too), not this file's `terminal` target: the restore path resolves the
+ * preference against registered View ids, and a target id matched none of them.
+ * The write is a read-modify-write of the document dsh keeps the reader's draft
+ * in ({@link defaultViewPreference}), and it declines whenever that document
+ * already names a View — steering sets a default, never a destination.
+ *
+ * Best effort on purpose: dsh's store instance owns this document and rewrites
+ * it whole on every change, and no service exposes that instance's write path,
+ * so dsh itself can replace the value. Losing it costs nothing user-visible —
+ * the registration that made the write worth making is also what resolves
+ * dsh's fallback to this same tab — while overriding the reader's choice would
+ * cost their choice, so that is the one thing this function will not do.
  *
  * @param sessionId - the Session whose preference moves.
- * @param view - the View id to prefer.
+ * @param view - the registered View id the terminal renders through.
  */
 function writeViewPreference(sessionId: SessionId, view: string): void {
   if (typeof localStorage === 'undefined') return
   const key = `${CONVERSATION_STORE_KEY}.${String(sessionId)}`
   try {
-    localStorage.setItem(key, mergeViewPreference(localStorage.getItem(key), view))
+    const next = defaultViewPreference(localStorage.getItem(key), view)
+    if (next !== undefined) localStorage.setItem(key, next)
   } catch {
     // Storage refused, full, or disabled: the in-page activation still stands.
   }
@@ -173,7 +191,11 @@ export function apply(ctx: Context): void {
         steered = undefined
         return
       }
-      writeViewPreference(sessionId, viewDefinition.target)
+      // The TAB id, not this file's target: the restore path matches
+      // registered View ids, and the mode face publishes the one its terminal
+      // tab is registered under.
+      const tab = modes?.viewId
+      if (tab !== undefined && tab !== '') writeViewPreference(sessionId, tab)
     }
 
     /** Follow the flag: register on a transition, steer an unsteered session. */

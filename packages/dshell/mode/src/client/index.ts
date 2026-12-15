@@ -56,6 +56,7 @@ import { adoptShellHelperSettings, connectShellHelperSettings } from './shell-se
 import { adoptDevicePollSettings, connectDevicePollSettings } from './device-poll.js'
 import { adoptDataDir, connectDataDirSettings } from './data-dir.js'
 import { TerminalModeClient } from './terminal-mode.js'
+import { TERMINAL_VIEW_ID } from './view-id.js'
 import { useTerminalModeOn, type DeviceChoiceSeat } from './terminal-mode-switch.js'
 import { mountTerminalSection } from './terminal-section.js'
 import { DshellRenameDialog, requestRename } from './rename-dialog.js'
@@ -968,7 +969,6 @@ export function apply(ctx: Context): void {
       if (!result.ok) throw new Error(result.error?.message ?? 'the preset was refused')
     },
   }
-  const TERMINAL_VIEW_ID = 'chat'
   let disposeView: (() => void) | undefined
   let viewSession: string | undefined
   // The workspace registry, read through `ctx.get` because a composition
