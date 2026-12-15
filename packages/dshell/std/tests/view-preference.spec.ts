@@ -7,8 +7,9 @@
  * draft in. Two things went wrong when that write existed in a simpler form:
  * it stored the conversation TARGET id (`terminal`), which `resolveActiveView`
  * can never match against registered View ids, and it overwrote whatever View
- * the reader had picked. The cases below are those two rules, plus the document
- * shape that makes the write safe at all.
+ * the reader had picked. The cases below are those two rules, the repair of a
+ * document the first form left behind, and the document shape that makes the
+ * write safe at all.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -66,5 +67,39 @@ describe('defaultViewPreference', () => {
   it('appends the preference without moving what is already there', () => {
     const text = defaultViewPreference(stored({ draft: '', viewRequest: null }), TERMINAL_TAB)
     expect(text).toBe('{"draft":"","viewRequest":null,"view":"chat"}')
+  })
+
+  it('replaces a superseded preference and keeps the rest of the document', () => {
+    // The target id an earlier form wrote resolves to no tab, so a caller that
+    // knows it wrote it passes it as superseded and gets the tab id instead.
+    // Nothing else moves: draft and viewRequest keep their members and their
+    // order, and the View keeps its place with the new value.
+    const text = defaultViewPreference(
+      stored({ draft: '', view: 'terminal', viewRequest: null }),
+      TERMINAL_TAB,
+      ['terminal'],
+    )
+    expect(text).toBe('{"draft":"","view":"chat","viewRequest":null}')
+  })
+
+  it('leaves the View a reader picked even when the stale target is superseded', () => {
+    // The list only voids the ids it names. The trajectory tab is a registered
+    // View the reader chose, so it is not up for repair.
+    expect(defaultViewPreference(stored({ view: 'trajectory' }), TERMINAL_TAB, ['terminal']))
+      .toBeUndefined()
+  })
+
+  it('keeps a superseded id when the caller names none', () => {
+    // No list means nothing is void: an old document reads exactly as it did
+    // before the repair existed, which is what keeps the parameter optional.
+    expect(defaultViewPreference(stored({ view: 'terminal' }), TERMINAL_TAB)).toBeUndefined()
+  })
+
+  it('never rewrites another View because some other id is superseded', () => {
+    // Superseding is an equality test, not a licence to overwrite: a document
+    // naming a legal View the list does not name is left alone, even when the
+    // list names the very id this call would write.
+    expect(defaultViewPreference(stored({ view: 'trajectory' }), TERMINAL_TAB, [TERMINAL_TAB]))
+      .toBeUndefined()
   })
 })

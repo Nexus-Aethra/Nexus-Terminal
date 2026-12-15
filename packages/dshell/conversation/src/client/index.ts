@@ -34,8 +34,9 @@
  * writes nothing down, so this package steers again on every load. What the
  * first screen actually renders is a per-Session View preference dsh's own
  * restore path reads, and the id it has to name is the TAB's, not the target's
- * — see {@link writeViewPreference}, which writes that id as a default and
- * never over a View the reader picked.
+ * — see {@link writeViewPreference}, which writes that id as a default, repairs
+ * the target id an earlier build stored, and never writes over a View the
+ * reader picked.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -83,6 +84,17 @@ const viewDefinition: ConversationViewDefinition<never, TerminalSnapshot> = {
 }
 
 /**
+ * The View id this file wrote before it knew better, and the only value it
+ * treats as void.
+ *
+ * `terminal` is the conversation TARGET above, not a tab id, so a document
+ * holding it resolves to no tab. It is listed here for exactly one purpose —
+ * repairing documents an earlier build left behind — and is never a legal tab
+ * id.
+ */
+const SUPERSEDED_VIEW_PREFERENCES: readonly string[] = [viewDefinition.target]
+
+/**
  * The mode face this package needs: the flag, a wake-up, and the View tab the
  * terminal renders through.
  *
@@ -107,7 +119,10 @@ const CONVERSATION_STORE_KEY = 'dsh.conversation'
  * preference against registered View ids, and a target id matched none of them.
  * The write is a read-modify-write of the document dsh keeps the reader's draft
  * in ({@link defaultViewPreference}), and it declines whenever that document
- * already names a View — steering sets a default, never a destination.
+ * already names a View — steering sets a default, never a destination. It also
+ * corrects a document an earlier build left holding the target id: that id is
+ * superseded ({@link SUPERSEDED_VIEW_PREFERENCES}), so the write replaces it
+ * with the tab's rather than leaving a value that can never resolve.
  *
  * Best effort on purpose: dsh's store instance owns this document and rewrites
  * it whole on every change, and no service exposes that instance's write path,
@@ -123,7 +138,7 @@ function writeViewPreference(sessionId: SessionId, view: string): void {
   if (typeof localStorage === 'undefined') return
   const key = `${CONVERSATION_STORE_KEY}.${String(sessionId)}`
   try {
-    const next = defaultViewPreference(localStorage.getItem(key), view)
+    const next = defaultViewPreference(localStorage.getItem(key), view, SUPERSEDED_VIEW_PREFERENCES)
     if (next !== undefined) localStorage.setItem(key, next)
   } catch {
     // Storage refused, full, or disabled: the in-page activation still stands.
