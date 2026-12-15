@@ -64,6 +64,7 @@
     "lib/shell-locale.js",
     "lib/stream.js",
     "lib/subscriber.js",
+    "lib/upgrade-refusal.js",
     "lib/types/**/*.d.ts"
   ],
   "publishConfig": {

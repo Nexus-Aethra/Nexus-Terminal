@@ -1035,11 +1035,13 @@ export function apply(ctx: Context): void {
         {
           // The SAME id as dsh's chat view, one priority lower: rendering
           // resolves the shadowing winner, so an opted-in session renders the
-          // terminal without writing any view preference — the per-session
-          // selection store belongs to ui-conversation and cannot be reached
-          // from here, and a preference written after it materialized is too
-          // late (which is why a freshly created session used to open on the
-          // stock conversation). The stock entry's tab is hidden by the lock.
+          // terminal. The preference is not written here — dshell-conversation
+          // writes it when a session opts in, from the viewId this package
+          // publishes, which is this registered id — and this slot only puts
+          // the tab on the strip and holds the lock on it. The stored
+          // preference and this tab must be one id: a preference naming
+          // anything else resolves to no tab at all. The stock entry's tab is
+          // hidden by the lock.
           id: TERMINAL_VIEW_ID,
           name: 'conversation.view',
           priority: -1,
