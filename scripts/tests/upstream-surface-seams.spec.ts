@@ -102,8 +102,19 @@ function seamGaps(read: Reader): string[] {
   // The deny block: cached refusals would leave a browser retrying a stale
   // answer, and dispatch before the deny check would hand a refused socket to
   // the handler.
-  const denyAt = webServer.indexOf("admission.kind === 'deny'")
-  const dispatchAt = webServer.indexOf('route.handler(req, socket, head, admission.peer)')
+  //
+  // Both readings are SCOPED TO THE UPGRADE LISTENER. The HTTP request handler
+  // above it carries a deny branch of the same shape (`admission.kind ===
+  // 'deny'` followed by `Cache-Control: no-store`), so anchoring on the file's
+  // first occurrence read that branch and then sliced forward PAST the upgrade
+  // dispatch: the block contained the HTTP refusal's no-store, and the two
+  // upgrade claims were green whether or not the upgrade branch had either. A
+  // test that proves the wrong branch safe is worse than no test — it reports
+  // the seam as inspected.
+  const upgradeAt = webServer.indexOf("this.server.on('upgrade'")
+  if (upgradeAt < 0) gaps.push('upgrade-listener')
+  const denyAt = upgradeAt < 0 ? -1 : webServer.indexOf("admission.kind === 'deny'", upgradeAt)
+  const dispatchAt = upgradeAt < 0 ? -1 : webServer.indexOf('route.handler(req, socket, head, admission.peer)', upgradeAt)
   if (denyAt < 0) gaps.push('upgrade-deny-branch')
   if (dispatchAt < 0) gaps.push('upgrade-dispatch-call')
   if (denyAt >= 0 && dispatchAt >= 0) {
@@ -160,11 +171,30 @@ describe('the upstream seam dshell reads holds', () => {
     expect(gaps).toContain('upgrade-deny-503')
   })
 
-  it('goes red when a denied upgrade stops being uncacheable', () => {
+  it('goes red when a denied UPGRADE stops being uncacheable', () => {
+    // Only the upgrade branch is edited: the HTTP refusal keeps its own
+    // `Cache-Control: no-store` line, so a green result here would mean the
+    // assertion had been reading the HTTP branch again.
     const gaps = seamGaps(reader({
-      [SEAM_FILES.webServer]: dropLine('Cache-Control: no-store'),
+      [SEAM_FILES.webServer]: replaceOnce(
+        '\\r\\nCache-Control: no-store\\r\\n',
+        '\\r\\n',
+      ),
     }))
     expect(gaps).toContain('upgrade-deny-no-store')
+  })
+
+  it('goes red when the upgrade dispatches before it checks the refusal', () => {
+    // A handler reachable before the deny check is a refused socket handed to
+    // the PTY route anyway. The inserted call sits INSIDE the upgrade listener,
+    // above its deny branch — the HTTP handler is untouched.
+    const gaps = seamGaps(reader({
+      [SEAM_FILES.webServer]: replaceOnce(
+        "          if (admission.kind === 'deny') {",
+        "          void route.handler(req, socket, head, admission.peer)\n          if (admission.kind === 'deny') {",
+      ),
+    }))
+    expect(gaps).toContain('upgrade-deny-before-dispatch')
   })
 
   it('goes red when nothing decides webserver/authorize', () => {
