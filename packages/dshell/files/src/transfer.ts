@@ -184,6 +184,11 @@ export function hostSeparators(): readonly string[] {
  * joins with `[/\]` for the mirror-image reason — it composes a path without
  * knowing which world will read it next.
  *
+ * A drive root names nothing of its own, exactly like the POSIX root: `C:\` is
+ * a place, not an entry, and `path.win32.basename('C:\\')` answers the empty
+ * name for the same reason. Answering `C:` there built a directory by that name
+ * on the destination — illegal on the platform that spelled the path.
+ *
  * Exported for its own tests: the rule is a few lines and was wrong for a year.
  *
  * @param path - a path spelled by `separators`' world.
@@ -193,6 +198,12 @@ export function hostSeparators(): readonly string[] {
 export function baseName(path: string, separators: readonly string[]): string {
   let trimmed = path
   while (trimmed !== '' && separators.includes(trimmed.slice(-1))) trimmed = trimmed.slice(0, -1)
+  // Only a BARE drive letter, and only in a world that separates at a
+  // backslash: `C:\Users` still names `Users`, `C:/` and `C:\` agree because
+  // the trailing separators are already gone, and on a POSIX host `C:` is a
+  // legal file name that has to keep its colon. The rule reads a WINDOWS root
+  // the way Windows does — it is not a rule about the letters in a name.
+  if (separators.includes('\\') && /^[A-Za-z]:$/.test(trimmed)) return ''
   let cut = -1
   for (const separator of separators) cut = Math.max(cut, trimmed.lastIndexOf(separator))
   return cut < 0 ? trimmed : trimmed.slice(cut + 1)

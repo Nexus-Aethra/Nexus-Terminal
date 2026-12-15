@@ -50,6 +50,36 @@ describe('baseName', () => {
     expect(baseName('/', POSIX_SEPARATORS)).toBe('')
   })
 
+  it('answers a drive root with nothing, because a disk has no name of its own', () => {
+    // A whole drive dragged into a copy used to arrive as a directory named
+    // `C:` — illegal on the very platform that spelled it. `C:\` and `C:/` are
+    // the same place and `d:` names none either, so all three answer the same
+    // empty name the POSIX root does, and `run` refuses them by one rule.
+    expect(baseName('C:\\', WINDOWS_SEPARATORS)).toBe('')
+    expect(baseName('C:/', WINDOWS_SEPARATORS)).toBe('')
+    expect(baseName('d:', WINDOWS_SEPARATORS)).toBe('')
+  })
+
+  it('still names the first directory under a drive', () => {
+    // The guard must not eat a path that merely STARTS like a drive root:
+    // `C:\Users` is an entry called `Users`, not the drive itself.
+    expect(baseName('C:\\Users', WINDOWS_SEPARATORS)).toBe('Users')
+  })
+
+  it(
+    // The drive-root rule above reads a WINDOWS root. A device tree may own a
+    // file named `C:` — the colon is an ordinary character there — and
+    // answering '' would refuse to copy it as if it were the filesystem root,
+    // which is the same class of world-confusion as cutting a POSIX name at a
+    // backslash.
+    'leaves a POSIX name that looks like a drive alone',
+    () => {
+      expect(baseName('C:', POSIX_SEPARATORS)).toBe('C:')
+      expect(baseName('/home/reader/C:', POSIX_SEPARATORS)).toBe('C:')
+      expect(baseName('D:', WINDOWS_SEPARATORS)).toBe('')
+    },
+  )
+
   it("takes this machine's separators from the platform", () => {
     // On a POSIX host a backslash is legal in a name, so hostSeparators() must
     // not offer it as structure; on Windows both characters really separate.
