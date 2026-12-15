@@ -25,7 +25,6 @@
 import { homedir, userInfo, hostname } from 'node:os'
 import { readlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -50,6 +49,7 @@ import { ForegroundState, foregroundProgram, watchForeground } from './foregroun
 import { createPtyRoute } from './route.js'
 import { createStreamRoutes } from './stream.js'
 import { FetchSubscriber, WsSubscriber, type PtySubscriber } from './subscriber.js'
+import { rejectUpgrade } from './upgrade-refusal.js'
 import {
   createSplitter, sanitizeTerminalText, sliceWindow, splitOutput, stripAnsi, trackInput,
   type CommandSplitterState, type TerminalCommandRecord,
@@ -1977,20 +1977,6 @@ function windowOutput(
     total,
     truncated: end < total,
   }
-}
-
-/** Reject one unauthenticated upgrade with dsh's status semantics. */
-function rejectUpgrade(socket: Duplex, status: 401 | 403 | 503): void {
-  const reason = status === 401 ? 'Unauthorized' : 'Forbidden'
-  const body = reason.toLowerCase()
-  socket.end([
-    `HTTP/1.1 ${String(status)} ${reason}`,
-    'Connection: close',
-    'Content-Type: text/plain; charset=utf-8',
-    `Content-Length: ${String(Buffer.byteLength(body))}`,
-    '',
-    body,
-  ].join('\r\n'))
 }
 
 export function apply(ctx: Context): void {
