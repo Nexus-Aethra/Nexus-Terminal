@@ -37,6 +37,7 @@ import { useDshellTheme, type Theme } from './theme.js'
 import type { TerminalModeClient } from './terminal-mode.js'
 import { sessionStatusSeat } from './session-status.js'
 import { cpuPercent, deviceMetricsSeat, memoryAmount, memoryPercent } from './device-metrics.js'
+import { statusHeadline } from './status-headline.js'
 import type { SshSeat } from './block-view.js'
 import { CONNECTING_GRACE_MS } from './connection-notice.js'
 
@@ -751,22 +752,12 @@ export function StatusChip(props: StatusChipProps): ReactElement | null {
     : Math.min(1, reading.memory.used / reading.memory.total)
 
   // The collapsed line carries the machine's two figures as well: the reader
-  // asked for them where the chip is, not one click behind it. They come from
-  // the SAME reading the expanded panel draws — one poll, one seat — so the two
-  // surfaces cannot disagree, and they are appended only once there IS a
-  // reading: a session that has not taken its first input has no machine yet,
-  // and a device that could not be read has no figure to report, so a dash
-  // there would announce a measurement that never happened. A reading that
-  // merely lacks ONE of the two (this host has no CPU counter; a device's first
-  // poll has no delta yet) prints the dash for that figure, which is the honest
-  // answer and is the same thing the expanded panel shows.
-  const resources = reading === undefined
-    ? undefined
-    : t('status.headline.resources', {
-      cpu: cpuPercent(reading.cpu),
-      memory: memoryPercent(reading.memory),
-    })
-  const headline = resources === undefined ? activityLine : `${activityLine} · ${resources}`
+  // asked for them where the chip is, not one click behind it. The composition
+  // (and the rule that no reading means no segment) is a function in
+  // status-headline.ts, where a spec can state both cases without a DOM; it
+  // draws the SAME reading as the expanded panel — one poll, one seat — so the
+  // two surfaces cannot disagree about a machine.
+  const headline = statusHeadline(activityLine, reading, t)
 
   const idle = !running && activeTodo === undefined && !live && runningChildren === 0
     && pendingTodo === undefined && !dead && !linkBroken && !linkLocked
