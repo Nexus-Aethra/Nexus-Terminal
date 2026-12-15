@@ -243,11 +243,13 @@ export class DeviceStore {
    * Create or update one device. A supplied key replaces the stored one; an
    * empty key removes it; an omitted key leaves it alone.
    *
-   * A CREATE must name a credential: a device stores a reference, never a
-   * secret, so one created without it has no identity to offer and can only
-   * fail to log in. An EDIT may still clear the reference — that is how a
-   * device that carried its own inline secret stays usable — so clearing is
-   * the edit form's action, not the create form's.
+   * A CREATE must point at a credential the vault actually holds: a device
+   * stores a reference, never a secret, so one created without it has no
+   * identity to offer and can only fail to log in — and one naming an id the
+   * vault does not contain is the same defect, caught later. An EDIT may still
+   * clear the reference — that is how a device that carried its own inline
+   * secret stays usable — so clearing is the edit form's action, not the create
+   * form's.
    *
    * @param input - the submitted device; `id` absent means create.
    * @param t - this package's bound host copy, for the refusals below.
@@ -280,6 +282,14 @@ export class DeviceStore {
     // Deriving it here rather than trusting the caller keeps a mismatched pair
     // — which would connect with the wrong method — from ever being stored.
     const credential = credentialId === undefined ? undefined : await this.credentials.get(credentialId)
+    // A reference to a credential that is not in the vault is the same defect
+    // as no reference at all: the device reads as holding a key, and only the
+    // first connection says otherwise. Refused however the id arrived — an
+    // automatic pick, a stale form, a script — while the empty string (a
+    // clear) still passes, because that is a deliberate act.
+    if (credentialId !== undefined && credential === undefined) {
+      throw new Error(t('error.credentialMissing'))
+    }
     const auth: DeviceAuth = credential?.kind ?? input.auth ?? existing?.auth ?? 'key'
     const baseRecord: DeviceRecord = {
       id,
@@ -336,6 +346,16 @@ export class DeviceStore {
       : this.records.map(candidate => candidate.id === id ? record : candidate)
     await this.saveDocument()
     return this.view(record)
+  }
+
+  /**
+   * The recorded helper status of one device, or undefined when no check has run.
+   * @param deviceId - device to read.
+   * @returns the status, or undefined when the device is unknown or unchecked.
+   */
+  async helperStatus(deviceId: string): Promise<DeviceHelperStatus | undefined> {
+    await this.ensure()
+    return this.records.find(candidate => candidate.id === deviceId)?.helper
   }
 
   /**

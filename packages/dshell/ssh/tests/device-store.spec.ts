@@ -213,4 +213,33 @@ describe('DeviceStore credential references', () => {
     // Refused means not written: no row at all, not a row without a reference.
     expect((await store.list()).filter(device => device.builtin !== true)).toHaveLength(0)
   })
+
+  it('refuses a create that names a credential the vault does not hold', async () => {
+    const { store } = await storeWithCredential()
+
+    // The same defect as naming none: a device pointed at an id nobody can
+    // resolve reads as holding a key and only fails at the first connection. It
+    // is refused however the id got here — an automatic pick, a stale form, a
+    // script — and nothing is written.
+    const refusal = await store.save({ ...base, credentialId: 'c-gone' }, translate)
+      .catch((error: unknown) => error)
+
+    expect((refusal as Error).message).toBe('error.credentialMissing')
+    expect((await store.list()).filter(device => device.builtin !== true)).toHaveLength(0)
+  })
+
+  it('refuses an edit that points at a credential the vault does not hold', async () => {
+    const { store, credentialId } = await storeWithCredential()
+    const saved = await store.save({ ...base, credentialId }, translate)
+
+    const refusal = await store.save({ ...base, id: saved.id, credentialId: 'c-gone' }, translate)
+      .catch((error: unknown) => error)
+
+    expect((refusal as Error).message).toBe('error.credentialMissing')
+    // Refused means not written: the device still points at the credential it
+    // had, not at a dangling id.
+    const rows = (await store.list()).filter(device => device.builtin !== true)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].credentialId).toBe(credentialId)
+  })
 })
