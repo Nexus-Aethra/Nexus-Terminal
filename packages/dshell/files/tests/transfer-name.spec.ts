@@ -60,6 +60,17 @@ describe('baseName', () => {
     expect(baseName('d:', WINDOWS_SEPARATORS)).toBe('')
   })
 
+  it('answers a device-prefixed drive root with nothing too', () => {
+    // `\\?\` is Windows' escape hatch that turns the following path literal;
+    // realpath hands roots out as `\\?\C:\`, and the old answer `C:` built the
+    // same illegal directory as the bare root did. A longer path keeps its
+    // last segment with or without the prefix — the prefix only shifts the
+    // root.
+    expect(baseName('\\\\?\\C:\\', WINDOWS_SEPARATORS)).toBe('')
+    expect(baseName('\\\\.\\C:\\', WINDOWS_SEPARATORS)).toBe('')
+    expect(baseName('\\\\?\\C:\\Users', WINDOWS_SEPARATORS)).toBe('Users')
+  })
+
   it('still names the first directory under a drive', () => {
     // The guard must not eat a path that merely STARTS like a drive root:
     // `C:\Users` is an entry called `Users`, not the drive itself.

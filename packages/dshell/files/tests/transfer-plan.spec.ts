@@ -35,7 +35,10 @@ function planOf(
   const files: string[] = []
   for (const child of children) {
     const relative = relativeUnder(root, child.path, separators)
-    if (relative === undefined) continue
+    // Mirrors `walk`'s skip verbatim, including `''`: a directory that
+    // resolves to the root itself is not an entry of the copy, and pushing it
+    // would re-enqueue the root forever.
+    if (relative === undefined || relative === '') continue
     if (child.kind === 'directory') dirs.push(relative)
     else files.push(relative)
   }
@@ -90,6 +93,28 @@ describe('relativeUnder', () => {
     // `b\c.txt` is ONE file on a device; replacing separators globally would
     // land it as `b/c.txt`, a directory the source never had.
     expect(relativeUnder('/home/reader/docs', '/home/reader/docs/b\\c.txt', POSIX_SEPARATORS)).toBe('b\\c.txt')
+  })
+
+  it('does not enqueue a directory that resolves to the root itself', () => {
+    // The listings follow symlinks: a `loop -> .` link comes back as a
+    // directory whose realpath IS the root, so `relativeUnder` answers '' for
+    // it. Treating that as a normal directory pushed the root back into the
+    // walk queue, which listed it again, pushed it again, and a one-file copy
+    // died on the 20000-entry cap. `walk` now skips the root itself exactly
+    // like anything outside it; the real file beside the link still copies.
+    const plan = planOf('/home/reader/docs', [
+      { path: '/home/reader/docs', kind: 'directory' },
+      { path: '/home/reader/docs/a.txt', kind: 'file' },
+    ], POSIX_SEPARATORS)
+    expect(plan.dirs).toEqual([])
+    expect(plan.files).toEqual(['a.txt'])
+    // The Windows spelling has to survive the same alias.
+    const windows = planOf('E:\\docs', [
+      { path: 'E:\\docs', kind: 'directory' },
+      { path: 'E:\\docs\\a.txt', kind: 'file' },
+    ], WINDOWS_SEPARATORS)
+    expect(windows.dirs).toEqual([])
+    expect(windows.files).toEqual(['a.txt'])
   })
 
   it('answers the empty part for the root itself', () => {

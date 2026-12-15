@@ -203,7 +203,15 @@ export function baseName(path: string, separators: readonly string[]): string {
   // the trailing separators are already gone, and on a POSIX host `C:` is a
   // legal file name that has to keep its colon. The rule reads a WINDOWS root
   // the way Windows does — it is not a rule about the letters in a name.
-  if (separators.includes('\\') && /^[A-Za-z]:$/.test(trimmed)) return ''
+  //
+  // The `\\?\` / `\\.\` device prefix sits OUTSIDE the drive: `\\?\C:\` names
+  // the same root as `C:\`, and answering `C:` for it built the same illegal
+  // directory. Nothing else changes — a longer path keeps its last segment
+  // whether or not the prefix is there.
+  if (separators.includes('\\')) {
+    const withoutDevicePrefix = trimmed.replace(/^\\\\[?.]\\/, '')
+    if (/^[A-Za-z]:$/.test(withoutDevicePrefix)) return ''
+  }
   let cut = -1
   for (const separator of separators) cut = Math.max(cut, trimmed.lastIndexOf(separator))
   return cut < 0 ? trimmed : trimmed.slice(cut + 1)
@@ -542,7 +550,11 @@ export class TransferEngine {
       for (const child of children) {
         const childPath = String(child.target.targetKey)
         const relative = relativeUnder(rootPath, childPath, separators)
-        if (relative === undefined) continue
+        // `''` is the root itself, not an entry of the copy: the listings
+        // follow symlinks, so a `loop -> .` link comes back as a directory
+        // whose realpath IS the root, and enqueueing it would walk the root
+        // again until the plan hit the entry cap.
+        if (relative === undefined || relative === '') continue
         if (child.type === 'directory') {
           dirs.push(relative)
           queue.push(child.target)
