@@ -1,38 +1,58 @@
 /**
  * The name a copy lands under.
  *
- * `baseName` decides the name of every entry a transfer writes, and it split on
- * `/` alone: on a Windows host the source of a 本机→设备 copy is
- * `C:\Users\reader\…\报告.txt`, so the device received ONE file named after that
+ * baseName decides the name of every entry a transfer writes. It used to split
+ * on a bare slash alone: on a Windows host the source of a 本机→设备 copy is
+ * C:\Users\reader\…\报告.txt, so the device received ONE file named after that
  * whole Windows path, and the same name could not be fetched back.
  *
- * The cases below are the two worlds' spellings, plus the shapes that were
- * previously accidental: a trailing separator, a bare name, and the root.
+ * The fix has a second half that matters just as much: the separator set is the
+ * SOURCE world's, not the union of both. A device tree is POSIX, where a
+ * backslash is an ordinary character — cutting at it renames a\b.txt to b.txt,
+ * which is the same class of bug pointing the other way.
  */
 import { describe, expect, it } from 'vitest'
-import { baseName } from '../src/transfer.js'
+import { baseName, hostSeparators, POSIX_SEPARATORS, WINDOWS_SEPARATORS } from '../src/transfer.js'
 
 describe('baseName', () => {
   it('keeps the last segment of a POSIX path', () => {
-    expect(baseName('/home/reader/notes/a.txt')).toBe('a.txt')
+    expect(baseName('/home/reader/notes/a.txt', POSIX_SEPARATORS)).toBe('a.txt')
   })
 
-  it('cuts a Windows path at its backslash', () => {
-    expect(baseName('C:\\Users\\reader\\a\\b.txt')).toBe('b.txt')
+  it('cuts a Windows path at its backslash, because that world separates there', () => {
+    expect(baseName('C:\\Users\\reader\\a\\b.txt', WINDOWS_SEPARATORS)).toBe('b.txt')
+    expect(baseName('C:\\Users\\reader\\中文 文件名 测试.txt', WINDOWS_SEPARATORS)).toBe('中文 文件名 测试.txt')
   })
 
-  it('honours the LAST separator of either kind', () => {
-    expect(baseName('C:\\Users\\reader/mixed\\name.txt')).toBe('name.txt')
-    expect(baseName('/home/reader\\odd/name.txt')).toBe('name.txt')
+  it('keeps a backslash that is part of a POSIX name', () => {
+    // The half the first release of this fix got wrong: a\\b.txt is ONE file
+    // name on a device, and cutting at the backslash copied it to the
+    // destination as b.txt — a silent rename, and a collision waiting for the
+    // second such file.
+    expect(baseName('/home/reader/a\\b.txt', POSIX_SEPARATORS)).toBe('a\\b.txt')
+    expect(baseName('C:\\Users\\a\\b.txt', POSIX_SEPARATORS)).toBe('C:\\Users\\a\\b.txt')
+  })
+
+  it('honours the LAST separator of the set it was given', () => {
+    expect(baseName('C:\\Users\\reader/mixed\\name.txt', WINDOWS_SEPARATORS)).toBe('name.txt')
+    expect(baseName('/home/reader\\odd/name.txt', POSIX_SEPARATORS)).toBe('name.txt')
   })
 
   it('drops trailing separators before cutting', () => {
-    expect(baseName('/home/reader/中文 文件名 测试/')).toBe('中文 文件名 测试')
-    expect(baseName('C:\\Users\\reader\\a\\')).toBe('a')
+    expect(baseName('/home/reader/中文 文件名 测试/', POSIX_SEPARATORS)).toBe('中文 文件名 测试')
+    expect(baseName('C:\\Users\\reader\\a\\', WINDOWS_SEPARATORS)).toBe('a')
   })
 
-  it('answers a bare name unchanged, and the root with nothing', () => {
-    expect(baseName('b.txt')).toBe('b.txt')
-    expect(baseName('/')).toBe('')
+  it('answers a bare name unchanged, and a root with nothing', () => {
+    expect(baseName('b.txt', POSIX_SEPARATORS)).toBe('b.txt')
+    // The root names no entry of its own; the transfer refuses it by that
+    // empty name rather than by a special case.
+    expect(baseName('/', POSIX_SEPARATORS)).toBe('')
+  })
+
+  it("takes this machine's separators from the platform", () => {
+    // On a POSIX host a backslash is legal in a name, so hostSeparators() must
+    // not offer it as structure; on Windows both characters really separate.
+    expect(hostSeparators()).toEqual(process.platform === 'win32' ? WINDOWS_SEPARATORS : POSIX_SEPARATORS)
   })
 })
