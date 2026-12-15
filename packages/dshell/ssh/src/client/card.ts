@@ -199,7 +199,12 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
   // is no longer drawn there. The sentence therefore has to be on the page,
   // beside the button it explains.
   const refusalNote = refusal === 'credentialMissing' ? t('form.credentialMissingError') : undefined
-  const errorLine = formError ?? refusalNote ?? snapshot.error
+  // `formError` is the submission the reader just made; `snapshot.error` is the
+  // host's answer to its latest action (a test, a deploy), which is newer than
+  // a standing note; `refusalNote` is a state rather than an event, so it comes
+  // last — it explains the disabled button, and the credential block already
+  // shows the "clear" control it points at.
+  const errorLine = formError ?? snapshot.error ?? refusalNote
   const edit = (field: 'name' | 'host' | 'port' | 'user' | 'remoteRoot', value: string): void => {
     setForm(current => ({ ...current, [field]: value }))
     // Touching the form is the reader answering the refusal; it retires with
@@ -395,13 +400,13 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
                     style: credentialChipStyle(credential.id === form.credentialId),
                     onClick: () => { pickCredential(credential.id) },
                   }, `${credential.name} · ${credential.kind === 'key' ? t('auth.key') : t('auth.password')}`)),
-                  // Clearing the reference: on a create form it puts a
-                  // reference the vault no longer holds back to "nothing
-                  // picked"; on an edit it sends the device back to
-                  // authenticating with its own inline secret. A new device
-                  // cannot be created without one, but the form must be able to
-                  // say so rather than stay stuck.
-                  form.credentialId !== ''
+                  // Clearing only makes sense where it sticks: on an edit it
+                  // sends the device back to its own inline secret, and on a
+                  // create form it is offered only for a reference the vault
+                  // has already lost — otherwise the effect above would pick
+                  // the vault's only credential straight back and the button
+                  // would look broken.
+                  form.credentialId !== '' && (!isNew || stale)
                     ? createElement('button', {
                         type: 'button', style: actionStyle, onClick: () => { pickCredential('') },
                       }, t('form.clearCredential'))
@@ -416,13 +421,15 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
                 kind: kindName === 'key' ? t('auth.key') : t('auth.password'),
               }))
               : null,
-            form.autoPicked && !stale
+            // The sentence says the vault holds only this one, and a second
+            // credential makes it false; the reader never touched the form
+            // (`autoPicked` is still true), so only this condition can take it
+            // back.
+            form.autoPicked && !stale && snapshot.credentials.length === 1
               ? createElement('span', { style: hintStyle }, t('form.credentialAutoPicked'))
               : null,
           ),
-          // The form's own refusal outranks the note beside the button, which
-          // outranks the last host error: each is newer than the one after it,
-          // and the first two are about the field the reader is standing in.
+          // The one line the reader gets, newest first, in the order above.
           errorLine !== undefined
             ? createElement('div', { style: errorStyle }, errorLine)
             : null,
