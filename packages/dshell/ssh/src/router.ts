@@ -29,6 +29,7 @@ import type { DshellSshTranslate } from './host-locales.js'
 import { trustedHostKey } from './host-key.js'
 import { localHelperArtifact } from './connection.js'
 import { deployHelper, helperPathFor } from './helper/install.js'
+import { helperReasonOf } from './helper-reason.js'
 import { PROBE, installProbe } from './helper/target.js'
 import type { DeviceHelperStatus } from '@nexus-aethra/dshell-std'
 import { absoluteRemoteRoot, isUnder, mountFor } from './mount.js'
@@ -944,29 +945,31 @@ export class SshRouter {
     // out to have no Node — the assembled-command lane serves that device
     // perfectly well.
     if (homeDir.startsWith('/')) this.noteDeviceRoot(deviceId, homeDir)
-    if (!homeDir.startsWith('/') || node.trim() === '') {
+    const digest = onDevice.trim()
+    const reason = helperReasonOf({ home: homeDir, node, digest })
+    if (reason !== undefined) {
+      // The deploy path is composed only from a home the probe actually named:
+      // asking helperPathFor() to spell one from a relative answer would invent
+      // a location nothing could be at.
+      const path = reason === 'probeFailed' ? undefined : helperPathFor(homeDir, artifact.hash)
       await this.devices.setHelper(deviceId, {
         state: 'absent',
         expected: artifact.hash,
-        // Either the probe named no usable home or there is no Node at all;
-        // both mean the helper cannot run here, and neither is a deployment
-        // that failed — the shell lane serves such a device perfectly well.
-        message: this.t('install.noNode'),
-        reason: 'noNode',
+        ...path === undefined ? {} : { path },
+        // Three different facts, three different remedies: no Node means a
+        // deploy cannot work here, an unread probe means the state is UNKNOWN
+        // (not that anything is missing), and a missing file is exactly what
+        // the deploy button fixes.
+        message: reason === 'noNode'
+          ? this.t('install.noNode')
+          : reason === 'probeFailed'
+            ? this.t('test.probeNoHome')
+            : this.t('test.helperAbsent'),
+        reason,
       })
       return
     }
     const path = helperPathFor(homeDir, artifact.hash)
-    const digest = onDevice.trim()
-    if (digest === '') {
-      await this.devices.setHelper(deviceId, {
-        state: 'absent',
-        expected: artifact.hash,
-        path,
-        message: this.t('test.helperAbsent'),
-      })
-      return
-    }
     await this.devices.setHelper(deviceId, digest === artifact.hash
       ? {
           state: 'present',

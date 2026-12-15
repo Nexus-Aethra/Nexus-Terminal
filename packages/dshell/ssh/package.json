@@ -76,6 +76,7 @@
     "lib/forward/tool.js",
     "lib/fs-routing.js",
     "lib/helper.js",
+    "lib/helper-reason.js",
     "lib/helper/fs.js",
     "lib/helper/install.js",
     "lib/helper/processes.js",
