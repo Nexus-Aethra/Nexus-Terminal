@@ -65,23 +65,40 @@ export function autoPickedCredential(
  * `fields` covers the two the form has always required (a host and a user);
  * `credential` is the new-device rule above. An EDIT with no reference is
  * allowed on purpose — clearing one is how a device that keeps its own inline
- * secret stays reachable — so the credential arm is create-only.
+ * secret stays reachable — so that arm is create-only.
+ *
+ * `credentialMissing` is the other half of "a reference has to be usable": the
+ * form can hold an id the vault no longer contains — the automatic pick was made
+ * while the vault held exactly one credential and the reader then deleted it, or
+ * the device was saved before someone rotated the vault. Submitting that
+ * reference stores a device pointing at nothing, which reads as holding a secret
+ * and fails at the first connection, so it is refused on an edit too: clearing a
+ * reference (the empty string) stays allowed, because that is a deliberate act.
  */
 export type SubmitRefusal =
   /** A host or a user is missing. */
   | 'fields'
   /** A new device has no credential to log in with. */
   | 'credential'
+  /** The held reference is no longer in the vault. */
+  | 'credentialMissing'
 
 /**
  * @param form - the fields the submit button depends on.
+ * @param credentials - the vault's credentials, as the form was drawn from them.
  * @returns the refusal, or undefined when the form may be submitted.
  */
-export function submitRefusal(form: CredentialFormState & {
-  readonly host: string
-  readonly user: string
-}): SubmitRefusal | undefined {
+export function submitRefusal(
+  form: CredentialFormState & {
+    readonly host: string
+    readonly user: string
+  },
+  credentials: readonly CredentialView[],
+): SubmitRefusal | undefined {
   if (form.host.trim() === '' || form.user.trim() === '') return 'fields'
   if (form.deviceId === undefined && form.credentialId === '') return 'credential'
+  if (form.credentialId !== '' && !credentials.some(credential => credential.id === form.credentialId)) {
+    return 'credentialMissing'
+  }
   return undefined
 }

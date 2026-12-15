@@ -103,6 +103,7 @@ export const zh = {
   // it wasn't, leaving no signal at all that a pick was still required.
   'form.credentialRequired': '这台设备没有凭据就无法登录：先在下面的保险箱建一个，再选中它',
   'form.credentialRequiredError': '还没选凭据，设备没有登录身份',
+  'form.credentialMissingError': '选中的凭据已不在保险箱里，请重新选一条，或清空凭据引用',
   'form.credentialPicked': '已选凭据：{name}（{kind}），登录方式随凭据',
   'form.credentialAutoPicked': '保险箱里只有这一条凭据，已自动选中；换别的点上面任意一条',
   'form.clearCredential': '清除',
@@ -194,6 +195,7 @@ export const en = {
   'form.credentialLabel': 'Login credential',
   'form.credentialRequired': 'This device cannot log in without a credential: add one in the vault below, then select it',
   'form.credentialRequiredError': 'No credential selected yet — the device has no login identity',
+  'form.credentialMissingError': 'The selected credential is no longer in the vault; pick another one or clear the reference',
   'form.credentialPicked': 'Credential: {name} ({kind}); the login method follows the credential',
   'form.credentialAutoPicked': 'The vault holds only this credential, so it was selected automatically; click any chip above to choose another',
   'form.clearCredential': 'Clear',

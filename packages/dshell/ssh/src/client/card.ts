@@ -189,7 +189,7 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
   const kindName = picked?.kind ?? (form.auth === 'password' ? 'password' : 'key')
   const refusal = submitRefusal({
     deviceId: form.id, credentialId: form.credentialId, host: form.host, user: form.user,
-  })
+  }, snapshot.credentials)
   const edit = (field: 'name' | 'host' | 'port' | 'user' | 'remoteRoot', value: string): void => {
     setForm(current => ({ ...current, [field]: value }))
     // Touching the form is the reader answering the refusal; it retires with
@@ -209,9 +209,16 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
     // to refuse anyway.
     const blocked = submitRefusal({
       deviceId: form.id, credentialId: form.credentialId, host: form.host, user: form.user,
-    })
+    }, snapshot.credentials)
     if (blocked === 'credential') {
       setFormError(t('form.credentialRequiredError'))
+      return
+    }
+    if (blocked === 'credentialMissing') {
+      // The reference the form holds is stale: it was picked while the vault
+      // held that credential and the row is gone. Sending it would store a
+      // device that reads as holding a secret and fails on first connection.
+      setFormError(t('form.credentialMissingError'))
       return
     }
     if (blocked !== undefined) return

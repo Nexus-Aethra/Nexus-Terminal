@@ -6,7 +6,8 @@
  * allowed at all. Rendering the card only shows one moment — the state before
  * any effect has run — so the rules live in a module and the cases are posed
  * here, including the ones the card cannot reach without several clicks (an
- * edit, a vault that gained a second credential).
+ * edit, a vault that gained a second credential, a credential deleted while the
+ * form was open).
  */
 
 import { describe, expect, it } from 'vitest'
@@ -24,8 +25,11 @@ const CREATING = { deviceId: undefined, credentialId: '' }
 /** A form that is editing `build-box` and holds no reference. */
 const EDITING = { deviceId: 'build-box', credentialId: '' }
 
+/** The two fields every device needs, so a credential case is the only failure. */
+const FIELDS = { host: '10.0.0.2', user: 'root' }
+
 describe('the credential a new device is given without asking', () => {
-  it('is the vault\'s only credential, and brings its own login method', () => {
+  it("is the vault's only credential, and brings its own login method", () => {
     // The bug this closes: with one credential in the vault the publisher saw
     // chips and no signal, clicked nothing, and the device was created with an
     // empty reference — a device that can only fail to log in.
@@ -58,28 +62,45 @@ describe('the credential a new device is given without asking', () => {
 })
 
 describe('what stops the form from being submitted', () => {
-  const fields = { host: '10.0.0.2', user: 'root' }
+  /** The vault the form was drawn from: exactly the credential it auto-picked. */
+  const vault = [credential('deploy')]
 
   it('is the missing credential, on a device that does not exist yet', () => {
-    expect(submitRefusal({ ...CREATING, ...fields })).toBe('credential')
+    expect(submitRefusal({ ...CREATING, ...FIELDS }, vault)).toBe('credential')
   })
 
   it('is nothing once that device has one', () => {
-    expect(submitRefusal({ deviceId: undefined, credentialId: 'deploy', ...fields })).toBeUndefined()
+    expect(submitRefusal({ deviceId: undefined, credentialId: 'deploy', ...FIELDS }, vault)).toBeUndefined()
+  })
+
+  it('is a reference the vault no longer holds', () => {
+    // The automatic pick was made while the vault held one credential and the
+    // reader deleted it before submitting: the id is stale, and a device saved
+    // with it reads as holding a secret it cannot resolve.
+    expect(submitRefusal({ deviceId: undefined, credentialId: 'gone', ...FIELDS }, vault))
+      .toBe('credentialMissing')
+    // An edit is not exempt: a dangling reference is as wrong on a saved device,
+    // and the message says which of the two credential refusals this is.
+    expect(submitRefusal({ deviceId: 'build-box', credentialId: 'gone', ...FIELDS }, vault))
+      .toBe('credentialMissing')
   })
 
   it('is still the host and the user, which every device needs', () => {
-    expect(submitRefusal({ deviceId: undefined, credentialId: 'deploy', host: '  ', user: 'root' }))
+    expect(submitRefusal({ deviceId: undefined, credentialId: 'deploy', host: '  ', user: 'root' }, vault))
       .toBe('fields')
-    expect(submitRefusal({ deviceId: undefined, credentialId: 'deploy', host: '10.0.0.2', user: '' }))
+    expect(submitRefusal({ deviceId: undefined, credentialId: 'deploy', host: '10.0.0.2', user: '' }, vault))
       .toBe('fields')
     // The fields are reported first: they are the ones the reader can see
     // empty, and a credential complaint about a form with no host would send
     // them looking in the wrong place.
-    expect(submitRefusal({ ...CREATING, host: '', user: '' })).toBe('fields')
+    expect(submitRefusal({ ...CREATING, host: '', user: '' }, vault)).toBe('fields')
   })
 
-  it('is never the credential on an edit, which may clear one', () => {
-    expect(submitRefusal({ ...EDITING, ...fields })).toBeUndefined()
+  it('is never the credential on an edit that clears one', () => {
+    expect(submitRefusal({ ...EDITING, ...FIELDS }, vault)).toBeUndefined()
+  })
+
+  it('lets an edit through while its reference is still in the vault', () => {
+    expect(submitRefusal({ deviceId: 'build-box', credentialId: 'deploy', ...FIELDS }, vault)).toBeUndefined()
   })
 })
