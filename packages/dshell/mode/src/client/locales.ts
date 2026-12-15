@@ -212,6 +212,10 @@ export const zh = {
   'status.resources.device': '{name}',
   'status.resources.cpu': 'CPU',
   'status.resources.memory': '内存',
+  // The collapsed line's own form of the two figures: one short segment that
+  // rides after the activity text, so a glance at the header answers "how
+  // loaded is this machine" without opening the card.
+  'status.headline.resources': 'CPU {cpu} · 内存 {memory}',
   'status.resources.cores': '{cores} 核',
   'status.resources.load': '负载 {load}',
   'status.resources.unreachable': '设备不可达',
@@ -621,6 +625,7 @@ export const en = {
   'status.resources.device': '{name}',
   'status.resources.cpu': 'CPU',
   'status.resources.memory': 'Memory',
+  'status.headline.resources': 'CPU {cpu} · Memory {memory}',
   'status.resources.cores': '{cores} cores',
   'status.resources.load': 'load {load}',
   'status.resources.unreachable': 'device unreachable',

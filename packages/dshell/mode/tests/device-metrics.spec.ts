@@ -19,7 +19,7 @@ import {
   DSHELL_DEVICE_METRICS_PATH, type DshellDeviceMetricsResponse,
 } from '../src/device-metrics-protocol.js'
 import {
-  cpuPercent, deviceMetricsSeat, memoryAmount, memoryPair,
+  cpuPercent, deviceMetricsSeat, memoryAmount, memoryPair, memoryPercent,
 } from '../src/client/device-metrics.js'
 import { setDevicePollMs } from '../src/client/device-poll.js'
 import { DEVICE_POLL_CHOICES, DEVICE_POLL_DEFAULT } from '../src/settings.js'
@@ -308,6 +308,15 @@ describe('how the row prints a reading', () => {
 
   it('prints memory as used of total', () => {
     expect(memoryPair({ used: 3.5 * 1024 ** 3, total: 16 * 1024 ** 3 })).toBe('3.5 GB / 16.0 GB')
+  })
+
+  it('turns memory into the share the chip shows, and dashes a machine with no total', () => {
+    expect(memoryPercent({ used: 1, total: 16 })).toBe('6%')
+    expect(memoryPercent({ used: 0, total: 16 })).toBe('0%')
+    expect(memoryPercent({ used: 16, total: 16 })).toBe('100%')
+    // More used than total is a bad reading, not a 200% bar.
+    expect(memoryPercent({ used: 32, total: 16 })).toBe('100%')
+    expect(memoryPercent({ used: 0, total: 0 })).toBe('—')
   })
 })
 
