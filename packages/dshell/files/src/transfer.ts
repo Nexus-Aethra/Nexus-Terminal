@@ -151,10 +151,23 @@ export interface CopyInput {
   readonly overwrite: boolean
 }
 
-/** POSIX basename; both worlds are POSIX, and node's `path` speaks the host's. */
-function baseName(path: string): string {
-  const trimmed = path.replace(/\/+$/u, '')
-  const cut = trimmed.lastIndexOf('/')
+/**
+ * The last segment of a path, split on BOTH separators.
+ *
+ * A source path is resolved in its OWN world, and the two worlds do not spell a
+ * path the same way: a device tree is POSIX, this machine's tree is whatever
+ * the host uses — `C:\Users\…\x.txt` on Windows. Splitting on `/` alone
+ * therefore returned that whole string as the "name", and the device created a
+ * file by exactly that name (in its working directory), which nothing could
+ * open again. Both separators are cut here for the same reason
+ * `dshell-buffer` joins with `[/\\]`: the separator a path arrives with says
+ * which world spelled it, never which world will read it next.
+ *
+ * Exported for its own tests: the rule is one line and was wrong for a year.
+ */
+export function baseName(path: string): string {
+  const trimmed = path.replace(/[/\\]+$/u, '')
+  const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
   return cut < 0 ? trimmed : trimmed.slice(cut + 1)
 }
 
