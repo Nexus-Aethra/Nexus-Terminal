@@ -595,11 +595,23 @@ export class SshRouter {
     // check asks keeps the two answers from disagreeing about "unusable".
     const reason = helperReasonOf({ home: probe.home, node: probe.node ?? '', digest: '' })
     let status: DeviceHelperStatus
-    if (reason === 'probeFailed' || reason === 'noNode') {
+    if (reason === 'probeFailed') {
+      // A failed read is not a new fact about the device: clicking deploy when
+      // the probe read no home must not record a helper last seen present or
+      // mismatched as absent. The connection check merges the same way.
+      status = statusAfterProbeFailure(
+        await this.devices.helperStatus(deviceId),
+        artifact.hash,
+        this.t('test.probeNoHome'),
+      )
+    } else if (reason === 'noNode') {
+      // `noNode` was actually read — the home came back and node did not — so
+      // the helper cannot run here, and `absent` is a conclusion about the
+      // device rather than a failed read.
       status = {
         state: 'absent',
         expected: artifact.hash,
-        message: reason === 'noNode' ? this.t('install.noNode') : this.t('test.probeNoHome'),
+        message: this.t('install.noNode'),
         // Said structurally as well as in prose: the card tells a reader what
         // still works on this device, and it reads the reason rather than the
         // sentence to decide that.
