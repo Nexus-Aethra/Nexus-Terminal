@@ -29,7 +29,7 @@ import type { DshellSshTranslate } from './host-locales.js'
 import { trustedHostKey } from './host-key.js'
 import { localHelperArtifact } from './connection.js'
 import { deployHelper, helperPathFor } from './helper/install.js'
-import { helperReasonOf } from './helper-reason.js'
+import { helperReasonOf, statusAfterProbeFailure } from './helper-reason.js'
 import { PROBE, installProbe } from './helper/target.js'
 import type { DeviceHelperStatus } from '@nexus-aethra/dshell-std'
 import { absoluteRemoteRoot, isUnder, mountFor } from './mount.js'
@@ -589,8 +589,25 @@ export class SshRouter {
     // expanded against it — so the answer is kept, whether or not the device
     // turns out to have a Node to run a helper with.
     this.noteDeviceRoot(deviceId, probe.home)
+    // The deploy destination is composed from the device's home, so a probe
+    // that read none would deploy to a place nobody named and then report a
+    // success that does not exist. Asking the same question the connection
+    // check asks keeps the two answers from disagreeing about "unusable".
+    const reason = helperReasonOf({ home: probe.home, node: probe.node ?? '', digest: '' })
     let status: DeviceHelperStatus
-    if (probe.node === undefined) {
+    if (reason === 'probeFailed') {
+      // A failed read is not a new fact about the device: clicking deploy when
+      // the probe read no home must not record a helper last seen present or
+      // mismatched as absent. The connection check merges the same way.
+      status = statusAfterProbeFailure(
+        await this.devices.helperStatus(deviceId),
+        artifact.hash,
+        this.t('test.probeNoHome'),
+      )
+    } else if (reason === 'noNode') {
+      // `noNode` was actually read — the home came back and node did not — so
+      // the helper cannot run here, and `absent` is a conclusion about the
+      // device rather than a failed read.
       status = {
         state: 'absent',
         expected: artifact.hash,
@@ -598,7 +615,7 @@ export class SshRouter {
         // Said structurally as well as in prose: the card tells a reader what
         // still works on this device, and it reads the reason rather than the
         // sentence to decide that.
-        reason: 'noNode',
+        reason,
       }
     } else {
       const outcome = await deployHelper(device, artifact.path, artifact.hash, probe.home)
@@ -947,24 +964,32 @@ export class SshRouter {
     if (homeDir.startsWith('/')) this.noteDeviceRoot(deviceId, homeDir)
     const digest = onDevice.trim()
     const reason = helperReasonOf({ home: homeDir, node, digest })
+    if (reason === 'probeFailed') {
+      // A probe that read no home says nothing about what is on the device, so
+      // the status it records is the last one that was actually read — or
+      // "absent, as far as we know" when nothing was. Writing a fresh `absent`
+      // here would turn a failed read into a fact about the device.
+      await this.devices.setHelper(
+        deviceId,
+        statusAfterProbeFailure(
+          await this.devices.helperStatus(deviceId),
+          artifact.hash,
+          this.t('test.probeNoHome'),
+        ),
+      )
+      return
+    }
     if (reason !== undefined) {
-      // The deploy path is composed only from a home the probe actually named:
-      // asking helperPathFor() to spell one from a relative answer would invent
-      // a location nothing could be at.
-      const path = reason === 'probeFailed' ? undefined : helperPathFor(homeDir, artifact.hash)
       await this.devices.setHelper(deviceId, {
         state: 'absent',
         expected: artifact.hash,
-        ...path === undefined ? {} : { path },
-        // Three different facts, three different remedies: no Node means a
-        // deploy cannot work here, an unread probe means the state is UNKNOWN
-        // (not that anything is missing), and a missing file is exactly what
-        // the deploy button fixes.
-        message: reason === 'noNode'
-          ? this.t('install.noNode')
-          : reason === 'probeFailed'
-            ? this.t('test.probeNoHome')
-            : this.t('test.helperAbsent'),
+        // Composed only from a home the probe actually named — the branch above
+        // is the one where it named none.
+        path: helperPathFor(homeDir, artifact.hash),
+        // Two different facts, two different remedies: no Node means a deploy
+        // cannot work here, and a missing file is exactly what the deploy
+        // button fixes.
+        message: reason === 'noNode' ? this.t('install.noNode') : this.t('test.helperAbsent'),
         reason,
       })
       return

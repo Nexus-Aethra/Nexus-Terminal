@@ -15,7 +15,7 @@ import {
 import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type { DeviceAuth, DeviceView, TrustedHostKey } from '../protocol.js'
 import type { SshClientService } from './service.js'
-import { autoPickedCredential, submitRefusal } from './credential-pick.js'
+import { credentialStep, submitRefusal } from './credential-pick.js'
 import { helperDetail, helperLine } from './helper-copy.js'
 import { VaultCard } from './vault-card.js'
 import { actionGroupStyle, actionStyle, bodyStyle, cardStyle, Chevron, descStyle, headTextStyle, headerStyle, helperStyle, openCardStyle, rowStyle, rowTitleStyle, titleStyle } from './card-styles.js'
@@ -157,32 +157,36 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
   const lockedGroup = snapshot.devices
     .map(device => ssh.lockedGroupForDevice(device.id))
     .find(group => group !== undefined)
-  // The vault's only credential is picked for you, on a form that is creating a
-  // device. Before this, a credential in the vault only removed the "the vault
-  // is empty" hint: nothing said a pick was still owed, the device was saved
-  // with an empty reference, and the first sign of it was a connection test
-  // failing on "no authentication methods".
-  //
-  // Keyed on the vault AND on the two fields the rule reads, so a form that
-  // becomes empty again (a save resetting it) is served without waiting for the
-  // list's identity to change. Handing the form back unchanged once it has a
-  // pick is what keeps the effect from looping: a pick makes the rule answer
-  // "nothing to do", and the second run ends there.
+  // A form that holds no usable reference is brought back in line with the
+  // vault, in two steps that are deliberately separate. A create form with an
+  // empty reference picks the vault's only credential — before this, a
+  // credential in the vault only removed the "the vault is empty" hint: nothing
+  // said a pick was still owed, the device was saved with an empty reference,
+  // and the first sign of it was a connection test failing on "no
+  // authentication methods". A create form whose pick was deleted is emptied
+  // instead, and the effect's next run — keyed on the reference it just wrote —
+  // is what picks the one credential left behind. Handing a settled form back
+  // unchanged is what keeps the effect from looping: a picked or emptied form
+  // makes the rule answer "nothing to do".
   useEffect(() => {
     setForm(current => {
-      const pick = autoPickedCredential(
+      const step = credentialStep(
         { deviceId: current.id, credentialId: current.credentialId },
         snapshot.credentials,
       )
-      return pick === undefined
-        ? current
-        : { ...current, credentialId: pick.credentialId, auth: pick.auth, autoPicked: true }
+      if (step === undefined) return current
+      return { ...current, credentialId: step.credentialId, auth: step.auth ?? current.auth, autoPicked: step.autoPicked }
     })
   }, [snapshot.credentials, form.id, form.credentialId])
   // What the form would submit, asked of the same rule the button's disabled
   // state uses, so a click and the button can never disagree.
   const isNew = form.id === undefined
   const picked = snapshot.credentials.find(credential => credential.id === form.credentialId)
+  // A reference the vault no longer holds. On a create form it exists only in
+  // the frame before the effect above empties it; on an edit it stays until the
+  // reader clears it, because an edit is never rewritten behind their back. So
+  // the clear control below is drawn for both forms.
+  const stale = form.credentialId !== '' && picked === undefined
   // The pick's login method: the credential's own while the vault still holds
   // it, and the device's stored method otherwise — a credential deleted out of
   // band leaves its reference behind, and the echo below still has to name one.
@@ -190,6 +194,17 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
   const refusal = submitRefusal({
     deviceId: form.id, credentialId: form.credentialId, host: form.host, user: form.user,
   }, snapshot.credentials)
+  // A disabled button does not explain itself, and a stale reference is the one
+  // refusal the reader cannot see in the chip row — it has left the vault and
+  // is no longer drawn there. The sentence therefore has to be on the page,
+  // beside the button it explains.
+  const refusalNote = refusal === 'credentialMissing' ? t('form.credentialMissingError') : undefined
+  // `formError` is the submission the reader just made; `snapshot.error` is the
+  // host's answer to its latest action (a test, a deploy), which is newer than
+  // a standing note; `refusalNote` is a state rather than an event, so it comes
+  // last — it explains the disabled button, and the credential block already
+  // shows the "clear" control it points at.
+  const errorLine = formError ?? snapshot.error ?? refusalNote
   const edit = (field: 'name' | 'host' | 'port' | 'user' | 'remoteRoot', value: string): void => {
     setForm(current => ({ ...current, [field]: value }))
     // Touching the form is the reader answering the refusal; it retires with
@@ -303,13 +318,16 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
             createElement('button', {
               type: 'button', style: actionStyle,
               // A device with no Node has nowhere for a helper to run, so a
-              // deployment ends exactly where it started. The action is not
-              // offered, and the tooltip says what would happen rather than
-              // leaving a dead button unexplained.
-              disabled: device.helper?.reason === 'noNode',
+              // deployment ends exactly where it started — and a probe that
+              // never read the home would deploy to a guessed path. Neither
+              // action is offered, and the tooltip says what would happen
+              // rather than leaving a dead button unexplained.
+              disabled: device.helper?.reason === 'noNode' || device.helper?.reason === 'probeFailed',
               title: device.helper?.reason === 'noNode'
                 ? t('device.installDisabledNoNode')
-                : t('device.installTooltip'),
+                : device.helper?.reason === 'probeFailed'
+                  ? t('device.installDisabledProbe')
+                  : t('device.installTooltip'),
               onClick: () => { void ssh.install(device.id).catch(() => {}) },
             }, t('device.install')),
             createElement('button', {
@@ -373,7 +391,7 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
             isNew && form.credentialId === ''
               ? createElement('span', { style: hintStyle }, t('form.credentialRequired'))
               : null,
-            snapshot.credentials.length === 0
+            snapshot.credentials.length === 0 && !stale
               ? null
               : createElement('div', { style: chipRowStyle },
                   ...snapshot.credentials.map(credential => createElement('button', {
@@ -382,11 +400,13 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
                     style: credentialChipStyle(credential.id === form.credentialId),
                     onClick: () => { pickCredential(credential.id) },
                   }, `${credential.name} · ${credential.kind === 'key' ? t('auth.key') : t('auth.password')}`)),
-                  // Clearing the reference is the EDIT form's action: a device
-                  // that has one may go back to authenticating with its own
-                  // inline secret, while a new device with no reference cannot
-                  // be created at all.
-                  !isNew && form.credentialId !== ''
+                  // Clearing only makes sense where it sticks: on an edit it
+                  // sends the device back to its own inline secret, and on a
+                  // create form it is offered only for a reference the vault
+                  // has already lost — otherwise the effect above would pick
+                  // the vault's only credential straight back and the button
+                  // would look broken.
+                  form.credentialId !== '' && (!isNew || stale)
                     ? createElement('button', {
                         type: 'button', style: actionStyle, onClick: () => { pickCredential('') },
                       }, t('form.clearCredential'))
@@ -401,14 +421,17 @@ export function DshellSshCard(props: DshellSshCardProps): ReactElement {
                 kind: kindName === 'key' ? t('auth.key') : t('auth.password'),
               }))
               : null,
-            form.autoPicked
+            // The sentence says the vault holds only this one, and a second
+            // credential makes it false; the reader never touched the form
+            // (`autoPicked` is still true), so only this condition can take it
+            // back.
+            form.autoPicked && !stale && snapshot.credentials.length === 1
               ? createElement('span', { style: hintStyle }, t('form.credentialAutoPicked'))
               : null,
           ),
-          // The form's own refusal outranks the last host error: it is newer,
-          // and it is about the field the reader is standing in.
-          (formError ?? snapshot.error) !== undefined
-            ? createElement('div', { style: errorStyle }, formError ?? snapshot.error)
+          // The one line the reader gets, newest first, in the order above.
+          errorLine !== undefined
+            ? createElement('div', { style: errorStyle }, errorLine)
             : null,
           // A locked group is the one refusal this page can act on: the vault
           // below holds the key. The button re-opens that group's unlock box,

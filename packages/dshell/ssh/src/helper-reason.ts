@@ -45,3 +45,36 @@ export function helperReasonOf(answer: HelperSurveyAnswer): HelperSurveyReason |
   if (answer.digest.trim() === '') return 'digestMissing'
   return undefined
 }
+
+/**
+ * The status a failed probe records, given what was known before it.
+ *
+ * One unread device is not a new fact about it, so a failed probe may not
+ * replace a state that was actually read: a device last seen `present` or
+ * `mismatch` keeps that state, its digests and its path, and only `message`
+ * and `reason` move to this attempt's — the row still says what is known, with
+ * the failure beside it. A device with no such reading (never surveyed, or last
+ * surveyed as `absent`) is recorded as `absent`, which then means "as far as we
+ * know, nothing is deployed"; a previous `absent`'s reason is dropped too,
+ * because this attempt established nothing about the cause it named.
+ *
+ * @param previous - the status already recorded for the device, if any.
+ * @param expected - digest of the artifact this build ships.
+ * @param message - the host's copy for a probe that read no home directory.
+ * @returns the status the failed probe should leave behind.
+ */
+export function statusAfterProbeFailure(
+  previous: DeviceHelperStatus | undefined,
+  expected: string,
+  message: string,
+): DeviceHelperStatus {
+  if (previous !== undefined && previous.state !== 'absent') {
+    return {
+      ...previous,
+      ...previous.expected === undefined ? { expected } : {},
+      message,
+      reason: 'probeFailed',
+    }
+  }
+  return { state: 'absent', expected, message, reason: 'probeFailed' }
+}

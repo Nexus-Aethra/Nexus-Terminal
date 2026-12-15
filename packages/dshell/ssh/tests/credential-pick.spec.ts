@@ -1,17 +1,17 @@
 /**
- * The two credential rules the device form applies, asked directly.
+ * The credential rules the device form applies, asked directly.
  *
  * They are the parts of the form a reader cannot check by looking: whether the
- * card is allowed to select something on its own, and whether a submission is
- * allowed at all. Rendering the card only shows one moment — the state before
- * any effect has run — so the rules live in a module and the cases are posed
- * here, including the ones the card cannot reach without several clicks (an
- * edit, a vault that gained a second credential, a credential deleted while the
- * form was open).
+ * card is allowed to select something on its own, what a form should hold after
+ * the vault changed under it, and whether a submission is allowed at all.
+ * Rendering the card only shows one moment — the state before any effect has
+ * run — so the rules live in a module and the cases are posed here, including
+ * the ones the card cannot reach without several clicks (an edit, a vault that
+ * gained a second credential, a credential deleted while the form was open).
  */
 
 import { describe, expect, it } from 'vitest'
-import { autoPickedCredential, submitRefusal } from '../src/client/credential-pick.js'
+import { autoPickedCredential, credentialStep, submitRefusal } from '../src/client/credential-pick.js'
 import type { CredentialView } from '../src/protocol.js'
 
 /** One vault credential; the fields the rules never read are filled plausibly. */
@@ -58,6 +58,63 @@ describe('the credential a new device is given without asking', () => {
     // An edited device may legitimately hold no reference: that is how a device
     // that authenticates with its own inline secret stays reachable.
     expect(autoPickedCredential(EDITING, [credential('a')])).toBeUndefined()
+  })
+})
+
+describe('the reference a create form should hold after the vault changed', () => {
+  it("is the vault's only credential, and the pick carries its login method", () => {
+    // The step is what the card's effect applies verbatim, so the login method
+    // has to travel in it: a password credential authenticates by password, and
+    // a step that left the form's old method behind would submit a pair the
+    // host then has to correct.
+    expect(credentialStep(CREATING, [credential('deploy')]))
+      .toEqual({ credentialId: 'deploy', auth: 'key', autoPicked: true })
+    expect(credentialStep(CREATING, [credential('deploy', 'password')]))
+      .toEqual({ credentialId: 'deploy', auth: 'password', autoPicked: true })
+  })
+
+  it('drops a reference the vault no longer holds when the vault is empty', () => {
+    // The automatic pick was made while the vault held one credential and the
+    // reader deleted it: the form is emptied rather than left holding an id
+    // that resolves to nothing.
+    expect(credentialStep({ deviceId: undefined, credentialId: 'deleted' }, []))
+      .toEqual({ credentialId: '', autoPicked: false })
+  })
+
+  it('drops it without guessing when the vault still holds others', () => {
+    // Two credentials are a choice, and moving the form to one of them would be
+    // a coin toss about which machine this is.
+    expect(credentialStep({ deviceId: undefined, credentialId: 'deleted' }, [credential('a'), credential('b')]))
+      .toEqual({ credentialId: '', autoPicked: false })
+  })
+
+  it('never clears an edit, whose reference only the reader may change', () => {
+    // A saved device may point at a credential someone rotated out of the
+    // vault; rewriting its login method behind the reader's back is not this
+    // rule's call. The card draws a clear button for exactly this case.
+    expect(credentialStep({ deviceId: 'build-box', credentialId: 'deleted' }, [credential('a')]))
+      .toBeUndefined()
+  })
+
+  it('leaves a create form alone while its reference is still in the vault', () => {
+    expect(credentialStep({ deviceId: undefined, credentialId: 'deploy' }, [credential('deploy')]))
+      .toBeUndefined()
+  })
+
+  it('settles after two passes: clear, pick what is left, then nothing', () => {
+    // The two passes the card's effect makes, in order. The second call is what
+    // the effect sees after applying the first step — an empty reference — and
+    // the third is the state it must keep answering "nothing to do" on, because
+    // that is what stops the effect from looping.
+    const cleared = credentialStep({ deviceId: undefined, credentialId: 'gone' }, [credential('deploy')])
+    expect(cleared).toEqual({ credentialId: '', autoPicked: false })
+    const picked = credentialStep(
+      { deviceId: undefined, credentialId: cleared?.credentialId ?? '' },
+      [credential('deploy')],
+    )
+    expect(picked).toEqual({ credentialId: 'deploy', auth: 'key', autoPicked: true })
+    expect(credentialStep({ deviceId: undefined, credentialId: picked?.credentialId ?? '' }, [credential('deploy')]))
+      .toBeUndefined()
   })
 })
 

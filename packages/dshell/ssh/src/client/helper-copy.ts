@@ -45,6 +45,11 @@ export function helperLine(
   status: DeviceHelperStatus,
 ): string {
   if (status.reason === 'noNode') return t('device.helperNoNode')
+  // A failed probe leaves the last state that was actually read in place (or
+  // `absent` when nothing ever was), so the label alone would answer "not
+  // deployed" and "state unknown" in one line. Like noNode, this line is
+  // decided by the reason.
+  if (status.reason === 'probeFailed') return t('device.helperUnknown')
   const label = helperLabel(t, status.state)
   return status.state === 'present' ? label : `${label} · ${status.message}`
 }
@@ -53,8 +58,9 @@ export function helperLine(
  * The diagnostic behind one helper status, for the line's tooltip.
  *
  * The check's own result verbatim, then whatever the reader can act on — for a
- * device with no Node that is the remedy, because the row's button refuses the
- * action it used to offer — and then the on-device path and both digests.
+ * device with no Node or an unread probe that is the remedy, because the row's
+ * button refuses the action it used to offer — and then the on-device path and
+ * both digests.
  * Composed from the fields rather than reusing `message`, so the visible line
  * can stay short without dropping anything a reader might need.
  *
@@ -69,6 +75,7 @@ export function helperDetail(
   return [
     status.message,
     ...status.reason === 'noNode' ? [t('device.helperNoNodeHint')] : [],
+    ...status.reason === 'probeFailed' ? [t('device.helperUnknownHint')] : [],
     ...status.path === undefined ? [] : [status.path],
     ...status.expected === undefined ? [] : [`expected ${status.expected}`],
     ...status.onDevice === undefined ? [] : [`on device ${status.onDevice}`],

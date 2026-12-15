@@ -58,8 +58,16 @@ export function encodeHelperBody(artifactPath: string): string {
  * with `Failed to load the ES module`, and on a node old enough to lack module
  * detection it refuses it with no scope at all. `.mjs` is unambiguous on every
  * node version and ignores the surrounding package entirely.
+ *
+ * The device is the only party that knows what its own `~` means, so a home
+ * that is not an absolute path is an answer that was never read; the router
+ * refuses to deploy on the same reading, and this is the last door. A home of
+ * `/` still composes `/.dshell/...`, because only trailing slashes are dropped.
  */
 export function helperPathFor(home: string, expectedHash: string): string {
+  if (!home.startsWith('/')) {
+    throw new Error(`refusing to compose a helper path from a non-absolute home: ${JSON.stringify(home)}`)
+  }
   const trimmed = home.replace(/\/+$/u, '')
   return `${trimmed}/${HELPER_DIRECTORY}/helper-${expectedHash}.mjs`
 }

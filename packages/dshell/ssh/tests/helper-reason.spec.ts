@@ -10,7 +10,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { helperReasonOf } from '../src/helper-reason.js'
+import { helperReasonOf, statusAfterProbeFailure } from '../src/helper-reason.js'
+import type { DeviceHelperStatus } from '../src/protocol.js'
 
 /** One survey answer, with everything usable unless a case overrides it. */
 const answer = (over: Partial<{ home: string; node: string; digest: string }> = {}) => ({
@@ -48,5 +49,56 @@ describe('helperReasonOf', () => {
 
   it('prefers the earlier fact when two are wrong', () => {
     expect(helperReasonOf(answer({ node: '', digest: '' }))).toBe('noNode')
+  })
+})
+
+describe('the status a failed probe records', () => {
+  it('keeps the state last read, and moves only the reason and the message', () => {
+    // One unread device is not a new fact about it: a device whose helper was
+    // seen present keeps that state, its digest and its path, with the failure
+    // recorded beside them.
+    const previous: DeviceHelperStatus = {
+      state: 'present',
+      onDevice: 'a'.repeat(64),
+      expected: 'a'.repeat(64),
+      path: '/home/reader/.dshell/helper/helper-aaaa.mjs',
+      message: 'matches this build',
+    }
+
+    const status = statusAfterProbeFailure(previous, 'b'.repeat(64), 'the probe read no home')
+
+    expect(status.state).toBe('present')
+    expect(status.onDevice).toBe(previous.onDevice)
+    expect(status.path).toBe(previous.path)
+    expect(status.expected).toBe(previous.expected)
+    expect(status.message).toBe('the probe read no home')
+    expect(status.reason).toBe('probeFailed')
+  })
+
+  it('records absent when nothing was ever read', () => {
+    // "As far as we know, nothing is deployed" is the only honest state for a
+    // device no survey has reached.
+    expect(statusAfterProbeFailure(undefined, 'abcd', 'the probe read no home')).toEqual({
+      state: 'absent',
+      expected: 'abcd',
+      message: 'the probe read no home',
+      reason: 'probeFailed',
+    })
+  })
+
+  it('does not carry a previous absent reason this probe cannot confirm', () => {
+    // A device last recorded as absent/noNode: this attempt read nothing, so it
+    // cannot say again that Node is missing — the old reason belongs to the old
+    // attempt.
+    const previous: DeviceHelperStatus = {
+      state: 'absent', expected: 'aaaa', message: 'no node', reason: 'noNode',
+    }
+
+    expect(statusAfterProbeFailure(previous, 'bbbb', 'the probe read no home')).toEqual({
+      state: 'absent',
+      expected: 'bbbb',
+      message: 'the probe read no home',
+      reason: 'probeFailed',
+    })
   })
 })

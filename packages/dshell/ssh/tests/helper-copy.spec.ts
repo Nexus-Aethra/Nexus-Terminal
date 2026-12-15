@@ -67,6 +67,22 @@ describe('the helper line on a device row', () => {
     expect(helperLine(t, status)).toBe(zh['device.helperNoNode'])
     expect(helperLine(t, status)).not.toContain('something else entirely')
   })
+
+  it('says the state is unknown when the probe failed, whatever was read last', () => {
+    // The state beside the reason is the last one actually read, not a fresh
+    // conclusion: pairing "helper deployed" or "not deployed" with a message
+    // that says the state is unknown would answer the same question twice.
+    const status: DeviceHelperStatus = {
+      state: 'present', onDevice: 'abcd', expected: 'abcd', path: '/home/pi/.dshell/helper/helper-abcd.mjs',
+      message: hostZh['test.probeNoHome'], reason: 'probeFailed',
+    }
+
+    const line = helperLine(t, status)
+
+    expect(line).toBe(zh['device.helperUnknown'])
+    expect(line).not.toContain(zh['device.helperState.absent'])
+    expect(line).not.toContain('未部署')
+  })
 })
 
 describe('the tooltip behind that line', () => {
@@ -102,14 +118,30 @@ describe('the tooltip behind that line', () => {
 
     expect(helperDetail(t, status)).not.toContain(zh['device.helperNoNodeHint'])
   })
+
+  it('keeps the last path and says why the state is only the last one read', () => {
+    const status: DeviceHelperStatus = {
+      state: 'present', onDevice: 'abcd', expected: 'abcd', path: '/home/pi/.dshell/helper/helper-abcd.mjs',
+      message: hostZh['test.probeNoHome'], reason: 'probeFailed',
+    }
+
+    const detail = helperDetail(t, status)
+
+    expect(detail).toContain(hostZh['test.probeNoHome'])
+    expect(detail).toContain(zh['device.helperUnknownHint'])
+    expect(detail).toContain('/home/pi/.dshell/helper/helper-abcd.mjs')
+  })
 })
 
 describe('the copy itself', () => {
-  it('is complete in both languages, and the no-node keys are not shared prose', () => {
+  it('is complete in both languages, and the new keys are not shared prose', () => {
     // The English dictionary is typed against the Chinese key set, so a missing
     // key would not compile; this pins that the new copy exists in both rather
     // than only in the language the card was tried in.
-    for (const key of ['device.helperNoNode', 'device.helperNoNodeHint', 'device.installDisabledNoNode'] as const) {
+    for (const key of [
+      'device.helperNoNode', 'device.helperNoNodeHint', 'device.helperUnknown',
+      'device.helperUnknownHint', 'device.installDisabledNoNode', 'device.installDisabledProbe',
+    ] as const) {
       expect(zh[key].length).toBeGreaterThan(0)
       expect(en[key].length).toBeGreaterThan(0)
       expect(en[key]).not.toBe(zh[key])
