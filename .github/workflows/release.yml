@@ -1,0 +1,142 @@
+name: release
+
+# A release is cut by pushing a dshell-v<version> tag at a commit that is already
+# on main. The job runs the same gates as ci.yml, publishes the eleven packages
+# to npm in dependency order through OIDC trusted publishing (no npm token is
+# stored in the repository), and then creates the GitHub Release for a stable
+# version from release-notes-<version>.md.
+#
+# The build-and-test steps below mirror ci.yml; keep the two in sync.
+
+on:
+  push:
+    tags:
+      - 'dshell-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # merge-base needs the history that connects the tag to main.
+          fetch-depth: 0
+          # No step pushes, and the release is created through gh below.
+          persist-credentials: false
+
+      - name: resolve the release version
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#dshell-v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'; then
+            echo "tag $tag does not name a semver version" >&2
+            exit 1
+          fi
+          if printf '%s' "$version" | grep -q '-'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "dist_tag=alpha" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: the tag must point into main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main" >&2
+            exit 1
+          fi
+
+      - name: the stable release needs its notes
+        if: steps.version.outputs.prerelease == 'false'
+        run: |
+          notes="release-notes-${{ steps.version.outputs.version }}.md"
+          test -s "$notes" || { echo "missing $notes" >&2; exit 1; }
+
+      # The repo builds against an upstream dsh checkout that is git-ignored here,
+      # so every gate below resolves `@deepseek-ai/dsh-*` through a directory this
+      # checkout does not contain. The tag comes from dsh-upstream.json.
+      - name: fetch the pinned dsh checkout
+        run: node scripts/fetch-upstream.mjs
+      - name: verify the checkout matches the pin
+        run: node scripts/fetch-upstream.mjs --check
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24
+          # npm trusted publishing needs a registry-url so npm knows which
+          # registry to exchange the OIDC token with.
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      # corepack resolves the pnpm version from the nearest packageManager field,
+      # so the same `pnpm` on PATH is 9.15.0 in this repository and 11.28.5 inside
+      # dsh/. The dsh steps call `corepack pnpm` explicitly.
+      - name: enable corepack
+        run: corepack enable
+
+      - name: npm must support trusted publishing
+        run: |
+          version="$(npm --version)"
+          echo "npm $version"
+          node -e 'const [major, minor, patch] = process.argv[1].split(".").map(Number); if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) { console.error("npm >= 11.5.1 is required for trusted publishing"); process.exit(1) }' "$version"
+
+      - name: preflight the release
+        run: node scripts/publish.mjs --version "${{ steps.version.outputs.version }}" --tag "${{ steps.version.outputs.dist_tag }}" --check
+
+      - name: install dsh
+        working-directory: dsh
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: build dsh packages
+        working-directory: dsh
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: |
+          corepack pnpm exec tsx scripts/generate-typert.ts
+          corepack pnpm exec tsc -b tsconfig.host.json
+          corepack pnpm exec tsdown --config-loader native --env.DSH_BUILD_FACE host
+          corepack pnpm exec tsc -b tsconfig.client.json
+          corepack pnpm exec tsdown --config-loader native --env.DSH_BUILD_FACE client
+
+      - name: install dshell
+        run: pnpm install --frozen-lockfile
+
+      - name: build dshell packages
+        run: pnpm build
+
+      - name: host range matches the pin
+        run: node scripts/sync-host-range.mjs --check
+      - name: typecheck
+        run: pnpm run typecheck
+      - name: test
+        run: pnpm test
+      - name: upstream surface
+        run: pnpm run check:upstream
+
+      - name: publish to npm
+        run: node scripts/publish.mjs --version "${{ steps.version.outputs.version }}" --tag "${{ steps.version.outputs.dist_tag }}"
+
+      - name: create the GitHub Release
+        if: steps.version.outputs.prerelease == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          notes="release-notes-${version}.md"
+          title="dshell $(head -n 1 "$notes")"
+          gh release create "dshell-v${version}" --title "$title" --notes-file "$notes" --latest
