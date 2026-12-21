@@ -1,6 +1,6 @@
 {
   "name": "@nexus-aethra/nexus-terminal",
-  "version": "0.1.18-alpha.3",
+  "version": "0.1.18",
   "description": "dshell: a terminal-first agent workbench built as dsh plugins. One terminal timeline per session, cross-session pipes with a named buffer, SSH device sessions. See README.md and docs/.",
   "publishConfig": {
     "access": "public"
@@ -41,17 +41,17 @@
     "packages/*/*"
   ],
   "dependencies": {
-    "@nexus-aethra/dshell-buffer": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-bundle": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-commands": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-conversation": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-files": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-mode": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-ssh": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-std": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-storage": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-terminal-bridge": "^0.1.18-alpha.3",
-    "@nexus-aethra/dshell-wsl": "^0.1.18-alpha.3"
+    "@nexus-aethra/dshell-buffer": "^0.1.18",
+    "@nexus-aethra/dshell-bundle": "^0.1.18",
+    "@nexus-aethra/dshell-commands": "^0.1.18",
+    "@nexus-aethra/dshell-conversation": "^0.1.18",
+    "@nexus-aethra/dshell-files": "^0.1.18",
+    "@nexus-aethra/dshell-mode": "^0.1.18",
+    "@nexus-aethra/dshell-ssh": "^0.1.18",
+    "@nexus-aethra/dshell-std": "^0.1.18",
+    "@nexus-aethra/dshell-storage": "^0.1.18",
+    "@nexus-aethra/dshell-terminal-bridge": "^0.1.18",
+    "@nexus-aethra/dshell-wsl": "^0.1.18"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.2"

@@ -63,37 +63,37 @@ importers:
         specifier: link:dsh/vendor/cordis
         version: link:dsh/vendor/cordis
       '@nexus-aethra/dshell-buffer':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/buffer
       '@nexus-aethra/dshell-bundle':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/bundle
       '@nexus-aethra/dshell-commands':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/commands
       '@nexus-aethra/dshell-conversation':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/conversation
       '@nexus-aethra/dshell-files':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/files
       '@nexus-aethra/dshell-mode':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/mode
       '@nexus-aethra/dshell-ssh':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/ssh
       '@nexus-aethra/dshell-std':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/std
       '@nexus-aethra/dshell-storage':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/storage
       '@nexus-aethra/dshell-terminal-bridge':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/terminal-bridge
       '@nexus-aethra/dshell-wsl':
-        specifier: ^0.1.18-alpha.3
+        specifier: ^0.1.18
         version: link:packages/dshell/wsl
     devDependencies:
       '@types/node':
