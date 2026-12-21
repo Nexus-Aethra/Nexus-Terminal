@@ -111,24 +111,36 @@ device routing ([SSH device sessions](#ssh-device-sessions)), and the pipes and 
 
 ## What's new since 0.1.15
 
-`0.1.17` is on npm as `latest`. It is the release that makes a terminal survive a session
-switch, turns a WSL2 distribution into a device row, and carries the port forwards that connect
-a local port to a service on the device.
+`0.1.18` is on npm as `latest`. It brings dshell onto **dsh `0.3.0-rc.1`** (the 0.2.2 line keeps
+working), makes the repository installable straight from GitHub, and carries a batch of SSH and
+terminal fixes. `0.1.17` made terminals survive a session switch, turned WSL2 distributions into
+devices and added port forwards; `0.1.16` changed the dsh version declaration from a pinned
+version into a window.
 
-Its predecessor `0.1.16` changed one thing that matters at install time on its own: dshell no
-longer pins a single dsh version but names a **window** of them, so every `0.2.1` release —
-`0.2.1-rc.5`, today's `latest`, included — installs without waiting for a dshell release.
+### 0.1.18
 
-| | What changed | What you notice |
-|---|---|---|
-| **WSL2 distributions are devices** | A WSL2 distribution on this Windows machine is detected and offered as a **built-in device row** of its own — open a terminal on it, browse its files, hand it to the AI | There is **no credential to enter** (the distribution is its own credential) and **no port forward** to ask for: WSL2 shares this machine's loopback, so its ports are already reachable here |
-| **The 管理台** | dsh's Settings gains a **dshell** section — one page that gathers the whole suite's settings | **设备与凭据**, **WSL 发行版** and **终端与数据** as three cards on one page, instead of a configure control per plugin row |
-| **A ConPTY repaint no longer blanks the terminal** | On Windows, a program that repaints its whole screen after a resize — the ConPTY signature — left a **blank wall above the prompt** | The region renders the rows that carry ink and cuts the dead frame around them, so the row count and the bytes agree again |
-| **A session switch keeps its prompt** | Switching to a session and back reset its readiness, so a live device session flashed the first-dial panel over a terminal that was about to work | That the session reached a prompt is remembered for the page's life **and across a reload**, and seeded while the rebind handshake runs |
-| **A session switch no longer redials** | Coming back to a terminal reopened the carrier, and the client drew "connecting" over a shell that had never stopped running. Three layers were wrong: the bridge indexed its shells by `Agent` object identity (an object that changes instance across a resume, an HMR reload or a host restart), binding a session released the device's **live** helper connection, and the client treated a rebind as a connection | Switching away and back is **silent**: the same scrollback, no connecting copy, no second dial — and a **real** outage still shows, because the retry state is now an explicit fact rather than inferred from a counter that a redial resets |
-| **Port forwards** | One SSH connection can carry a forwarded port, so a local port reaches a service on the device — from the panel and from the model's own tools | You can open a port on the device without a second `ssh -L` |
-| **dsh `0.2.2-rc.1` is supported** | Every dsh peer range dshell declares now names a **window** of dsh versions instead of a fixed list | The plugin installs on anything from `0.2.1-rc.2` through `0.2.2-rc.1` — **the published `0.1.14` does not install there at all** |
-| **A distribution can be hidden from the pickers** | A WSL2 distribution you never open a shell in is one more row in every device picker; the 管理台's WSL card now carries a per-distribution **hide** switch | The row leaves the new-session and device pickers, and nothing else: it still answers, and a session already bound to it keeps running there |
+| What changed | What you notice |
+|---|---|
+| **dsh `0.3.0-rc.1` is supported** | The dsh peer window gains `>=0.3.0-rc.1 <0.3.1-0` (and records `0.2.2-rc.5`); the front-end packages move to React 19, `/dshell/pty` upgrade auth goes through the webserver Peer. It installs on `0.3.0-rc.1` with no `allow-version`, and the `0.2.2` line still works |
+| **Install straight from GitHub** | The root manifest is a standard dsh bundle (`dsh.bundle` + `cordis.patch.yml`); every package carries `locale/{en,zh}.json` titles and descriptions plus `dsh.client.inject`, and tarballs no longer ship sourcemaps. `dsh plugin --profile web add github:Nexus-Aethra/Nexus-Terminal` is one command, and the plugin panel shows names instead of ids |
+| **A clean install carries its dependencies** | `@deepseek-ai/dsh-client-store`, `@deepseek-ai/dsh-client-ui-primitives` and `@deepseek-ai/dsh-ssh` are dependencies now. A clean profile gets the sidebar and panels without missing modules |
+| **SSH credentials and helper status stop being silent** | A single credential is auto-selected in the create form, and a deleted credential refuses submission; helper probes distinguish `noNode` / `probeFailed` / `digestMissing` and keep the last state on probe failure. The card says what is missing and why a button is disabled |
+| **Uploads and directory copies on Windows paths** | Upload filenames split on the source world's separator, drive roots are no longer treated as names, and directory-copy prefix clipping uses the right separator. No more filenames carrying a whole path or colon, and no more directory copies that "succeed" with zero files |
+| **Status row and Tab completion** | The collapsed status row always shows CPU and memory; Tab completion follows the shell's current directory (including quoted `cd` targets with spaces). Resource readings are visible without expanding the card, and completion lists the directory you `cd`'d into |
+| **View preferences and upgrade refusal** | The `unknown session` errors are gone; view preferences write the registered tab id and never overwrite a view the reader chose; the 503 upgrade refusal uses the right phrase. Switching sessions stops spamming errors, and a reload stays on the terminal view |
+
+### 0.1.17 / 0.1.16
+
+| What changed | What you notice |
+|---|---|
+| **WSL2 distributions are devices** | A WSL2 distribution on this Windows machine is detected and offered as a **built-in device row** of its own — open a terminal on it, browse its files, hand it to the AI. There is **no credential to enter** (the distribution is its own credential) and **no port forward** to ask for: WSL2 shares this machine's loopback |
+| **The 管理台** | dsh's Settings gains a **dshell** section — one page gathers the whole suite's settings: **设备与凭据**, **WSL 发行版** and **终端与数据** as three cards on one page, instead of a configure control per plugin row |
+| **A ConPTY repaint no longer blanks the terminal** | On Windows, a program that repaints its whole screen after a resize — the ConPTY signature — left a **blank wall above the prompt**. The region renders the rows that carry ink and cuts the dead frame around them, so the row count and the bytes agree again |
+| **A session switch keeps its prompt** | Switching away and back reset readiness, so a live device session flashed the first-dial panel over a terminal about to work. That the session reached a prompt is remembered for the page's life **and across a reload**, and seeded while the rebind handshake runs |
+| **A session switch no longer redials** | Coming back to a terminal reopened the carrier, and the client drew "connecting" over a shell that had never stopped running. Three layers were wrong: the bridge indexed shells by `Agent` object identity (which changes across a resume, an HMR reload or a host restart), binding a session released the device's **live** helper connection, and the client treated a rebind as a connection. Switching away and back is **silent** now, and a **real** outage still shows |
+| **Port forwards** | One SSH connection can carry a forwarded port, so a local port reaches a service on the device — from the panel and from the model's own tools. You can open a port on the device without a second `ssh -L` |
+| **dsh `0.2.2-rc.1` is supported** | Every dsh peer range dshell declares names a **window** of dsh versions instead of a fixed list. The plugin installs on anything from `0.2.1-rc.2` through `0.2.2-rc.1` — **the published `0.1.14` does not install there at all** |
+| **A distribution can be hidden from the pickers** | A WSL2 distribution you never open a shell in is one more row in every device picker; the 管理台's WSL card now carries a per-distribution **hide** switch. The row leaves the new-session and device pickers, and nothing else changes |
 
 ---
 
@@ -138,31 +150,29 @@ Two ways in: install the published plugins into a dsh you already have, or build
 
 ### Install into dsh
 
-Prerequisites: **dsh** `0.2.2-rc.3` — either the desktop app, or the CLI
-(`npm install -g @deepseek-ai/dsh@next`) — and **Node >= 24.11.0** with **pnpm 9.15.0** on `PATH`
-(`dsh plugin` forwards to pnpm). On npm, `latest` is `0.2.1-rc.5` and `next` is `0.2.2-rc.3` —
-and both sit inside the window dshell declares, so either installs.
+Prerequisites: **dsh** `0.3.0-rc.1` — either the desktop app, or the CLI
+(`npm install -g @deepseek-ai/dsh@next`) — or any version inside the window below, and
+**Node >= 24.11.0** with **pnpm 9.15.0** on `PATH` (`dsh plugin` forwards to pnpm).
 
-Which dshell release you want depends on which dsh you have:
+`0.1.18` supports these dsh versions:
 
 | dsh | dshell |
 |---|---|
-| `0.2.2-rc.1` **and every 0.2.1 release**, plus `0.2.0`, `0.1.7`, `0.1.6`, `0.1.5` | **`0.1.17`** — `latest` |
-| `0.2.1` before `rc.2`, i.e. `0.2.1-rc.3` | **`0.1.16`** — its window is `<0.2.2-0`, so it also installs on every `0.2.1` release |
-| `0.2.1-rc.2` | **`0.1.14`** |
-| `0.2.0-rc.2`, `0.2.0-rc.1`, `0.1.7-rc.2`, `0.1.6-alpha.2`, `0.1.5-rc.2` | **`0.1.13`** |
+| `0.3.0-rc.1` through `<0.3.1-0` (0.3.0 prereleases); `0.2.1-rc.2` through `<0.2.3-0` (all 0.2.x); plus `0.2.0-rc.1`, `0.2.0-rc.2`, `0.1.7-rc.2`, `0.1.6-alpha.2`, `0.1.5-rc.2` | **`0.1.18`** — `latest` |
+| Any newer dsh | needs an explicit `allow-version` grant |
 
 dsh checks every `@deepseek-ai/dsh-*` peer a plugin declares against its own version and skips the
 whole bundle when one does not match, so a dshell release declares the dsh versions it supports.
-**`0.1.16` was the release that made that a window rather than a pinned version** — before it, every
-dsh patch release locked users out until a matching dshell release shipped.
 That declaration is a range, not a list of exact versions, so a dsh patch or release candidate on
-a line dshell already runs on installs without waiting for a dshell release. The window is one
-file, `dsh-upstream.json` (`support.range`), and every manifest carries it:
-`0.1.5-rc.2 || 0.1.6-alpha.2 || 0.1.7-rc.2 || 0.2.0-rc.1 || 0.2.0-rc.2 || >=0.2.1-rc.2 <0.2.3-0`.
-So `0.2.1-rc.3` — and every later `0.2.1` release — installs without waiting for a dshell
-release, and `0.2.2-rc.1` installs too — verified against a live container. A dsh from
-a newer minor line than that window is what `allow-version` is for — `dsh plugin --profile <name>
+a line dshell already runs on installs without waiting for a dshell release. The range lives in one
+file, `dsh-upstream.json` (`support.range`), and every manifest carries the same value:
+
+```text
+0.1.5-rc.2 || 0.1.6-alpha.2 || 0.1.7-rc.2 || 0.2.0-rc.1 || 0.2.0-rc.2 || >=0.2.1-rc.2 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0
+```
+
+Verified versions: `0.2.2-rc.1`, `0.2.2-rc.3`, `0.2.2-rc.5`, `0.3.0-rc.1`. A dsh from a newer
+minor line is what `allow-version` is for — `dsh plugin --profile <name>
 allow-version <package@version> --dsh-version <exact> --accept-risk`, which records the grant in
 the profile's `compatibility.json`.
 
@@ -184,18 +194,13 @@ GitHub — the root manifest declares `dsh.bundle` and points at its own `cordis
 dsh plugin --profile web add github:Nexus-Aethra/Nexus-Terminal
 ```
 
-`@nexus-aethra/nexus-terminal` is that same root published to npm; it depends on the eleven
-dshell packages and carries the patch that composes them. Installing the bundle subpackage
-and installing the root are two roads to one row stack.
+The npm release is `@nexus-aethra/dshell-bundle` (which depends on the eleven packages); the root
+manifest exists for GitHub installs and is not published separately.
 
 dsh prints a tokenized URL (for example `http://127.0.0.1:3080/?token=…`). Open it in a browser.
 
 In the **desktop app**, the same install is available as a window: `设置 → 插件`, and give it
-`@nexus-aethra/dshell-bundle@0.1.17` (it installs from npmjs and pins the version exactly).
-
-> Skipping step 2 is not fatal — dsh boots and reports the two rows as `did not activate`, and the
-> rest of dshell works. It is listed because the SSH device sessions and the agent's terminal tool
-> both resolve those names from the profile.
+`@nexus-aethra/dshell-bundle@0.1.18` (it installs from npmjs and pins the version exactly).
 
 The bundle carries every dshell package and its own `cordis.patch.yml`, so dsh composes the dshell
 rows the moment the package is installed: no profile edit, no config file. `dsh plugin --profile web
