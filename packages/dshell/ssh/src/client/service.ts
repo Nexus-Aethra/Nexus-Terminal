@@ -607,7 +607,10 @@ export class SshClientService extends Service {
       body = await response.json() as SshResponse
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      this.publish({ ...this.snapshot, error: reason })
+      // A transport failure is not a vault refusal: the group a previous reply
+      // named must not stay published as the reason THIS call failed, or the
+      // next surface to read it would open a token box for the wrong door.
+      this.publish({ ...this.snapshot, error: reason, lockedGroup: undefined })
       if (strict) throw new Error(reason)
       return { devices: this.snapshot.devices, bindings: this.snapshot.bindings, error: reason }
     }

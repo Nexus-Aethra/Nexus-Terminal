@@ -51,16 +51,16 @@ export interface DeviceChoiceSeat {
   }
   bind(sessionId: string, deviceId: string | null): Promise<void>
   /**
-   * Open the vault's unlock box for one group, revealing the panel if it is
-   * closed. The creation page calls this the moment a device it picked turns
-   * out to draw its credential from a locked group: that is one of the three
-   * moments a token is genuinely needed, and waiting for the reader to go
-   * looking for it would leave the page stuck on a refusal.
+   * Unlock one vault group with its token. The creation page calls this the
+   * moment a device it picked turns out to draw its credential from a locked
+   * group: that is one of the three moments a token is genuinely needed, and
+   * taking it here keeps the reader on the page instead of sending them to the
+   * settings panel. A wrong token rejects with the host's refusal.
    *
-   * @returns whether the panel was opened; false tells the caller to say where
-   *   to go in words instead.
+   * @param groupId - the locked group's id.
+   * @param token - the group's token, as typed.
    */
-  revealUnlock(group: { readonly id: string; readonly name: string }): boolean
+  unlock(groupId: string, token: string): Promise<void>
   subscribe(listener: () => void): () => void
 }
 
