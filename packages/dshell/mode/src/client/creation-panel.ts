@@ -376,6 +376,9 @@ export function UnlockDialog(props: {
   const [token, setToken] = useState('')
   const [error, setError] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
+  // An Enter that confirms an IME composition must not submit the dialog with
+  // the half-composed token; the composition's own Enter belongs to the input.
+  const composing = useRef(false)
   const close = (): void => {
     if (busy) return
     onClose()
@@ -412,8 +415,18 @@ export function UnlockDialog(props: {
       'data-modal-autofocus': true,
       disabled: busy,
       onChange: (event: { target: { value: string } }) => { setToken(event.target.value); setError(undefined) },
-      onKeyDown: (event: { key: string; preventDefault(): void }) => {
-        if (event.key !== 'Enter') return
+      onCompositionStart: () => { composing.current = true },
+      onCompositionEnd: () => { composing.current = false },
+      onKeyDown: (event: {
+        key: string
+        keyCode?: number
+        nativeEvent?: { isComposing?: boolean }
+        preventDefault(): void
+      }) => {
+        if (event.key !== 'Enter'
+          || composing.current
+          || event.nativeEvent?.isComposing === true
+          || event.keyCode === 229) return
         event.preventDefault()
         confirm()
       },
