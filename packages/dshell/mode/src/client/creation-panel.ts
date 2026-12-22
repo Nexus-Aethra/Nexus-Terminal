@@ -14,8 +14,9 @@
  * and the host refuses to change either choice.
  */
 
-import { createElement, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { createElement, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { DeviceChoiceSeat } from './terminal-mode-switch.js'
@@ -56,6 +57,12 @@ export interface CreationPanelSeat {
   readonly presets: PresetSeat
 }
 
+/** A locked-group refusal waiting for its token on this page. */
+export interface UnlockRequest {
+  readonly group: { readonly id: string; readonly name: string }
+  readonly device: { readonly id: string; readonly name: string }
+}
+
 type Props = CreationPanelSeat & PropsLocale<'dshellMode'>
 
 /** The two choices a terminal session is created with. */
@@ -74,6 +81,11 @@ export function CreationPanel({ sessionId, sessions, device, presets, t }: Props
     | { readonly kind: 'connected'; readonly name: string; readonly detail: string | undefined }
     | undefined
   >(undefined)
+  // A credential sealed behind a locked group is the one refusal with a way
+  // out, and the token box belongs here rather than in the plugins panel the
+  // reader would otherwise be sent to. The dialog opens on the refusal and
+  // retries the bind once the group opens.
+  const [unlock, setUnlock] = useState<UnlockRequest | undefined>(undefined)
   const devices = useSyncExternalStore(device.subscribe, device.snapshot)
   const list = useSyncExternalStore(sessions.list.subscribe, sessions.list.getSnapshot)
   useEffect(() => {
@@ -109,6 +121,31 @@ export function CreationPanel({ sessionId, sessions, device, presets, t }: Props
     setFailure(undefined)
     setOpen(null)
     void run.catch(error => { setFailure(message(error)) })
+  }
+
+  // Bind one session to one device. The locked refusal opens the token box
+  // instead of navigating anywhere: the session is still unstarted, so the
+  // page can keep asking until the group opens.
+  const bindDevice = (row: { readonly id: string; readonly name: string }): void => {
+    if (sessionId === undefined) return
+    const id = String(sessionId)
+    setFailure(undefined)
+    setOpen(null)
+    setUnlock(undefined)
+    setPhase({ kind: 'connecting', name: row.name })
+    void device.bind(id, row.id).then(() => {
+      const binding = device.snapshot().bindings.find(entry => entry.sessionId === id)
+      const detail = binding?.mount ?? binding?.remoteRoot
+      setPhase({ kind: 'connected', name: row.name, detail: detail === undefined ? undefined : String(detail) })
+    }).catch(error => {
+      setPhase(undefined)
+      const refusal = bindRefusal(error, device.snapshot())
+      if (refusal.kind === 'locked') {
+        setUnlock({ group: refusal.group, device: { id: row.id, name: row.name } })
+        return
+      }
+      setFailure(refusal.message)
+    })
   }
 
   // One chip: dsh's workspace chip, with our own icon and value.
@@ -186,28 +223,7 @@ export function CreationPanel({ sessionId, sessions, device, presets, t }: Props
             pick(device.bind(String(sessionId), null))
           }),
           ...devices.devices.map(row => item(row.id, row.name, selectedDevice === row.id, () => {
-            if (sessionId === undefined) return
-            setFailure(undefined)
-            setOpen(null)
-            setPhase({ kind: 'connecting', name: row.name })
-            void device.bind(String(sessionId), row.id).then(() => {
-              const binding = device.snapshot().bindings.find(entry => entry.sessionId === String(sessionId))
-              const detail = binding?.mount ?? binding?.remoteRoot
-              setPhase({ kind: 'connected', name: row.name, detail: detail === undefined ? undefined : String(detail) })
-            }).catch(error => {
-              setPhase(undefined)
-              setFailure(message(error))
-              // A credential sealed behind a locked group is the one refusal
-              // with a way out, and this is one of the three moments a token is
-              // genuinely needed: the session is being created and the secret is
-              // not in memory. Take the reader to the unlock box rather than
-              // leaving them to work out where it lives.
-              const locked = device.snapshot().lockedGroup
-              if (locked === undefined) return
-              setFailure(device.revealUnlock(locked)
-                ? t('creation.lockedHint', { name: locked.name })
-                : t('creation.lockedWhere', { name: locked.name }))
-            })
+            bindDevice(row)
           })),
         ]
       : roster.map(row => item(row.id, presetName(row.id, row.name), presetId === row.id, () => {
@@ -302,7 +318,126 @@ export function CreationPanel({ sessionId, sessions, device, presets, t }: Props
         style: { color: theme.danger, fontSize: 12, lineHeight: '18px', textAlign: 'center' },
       }, failure),
     ),
+    unlock === undefined ? null : createElement(UnlockDialog, {
+      key: `${unlock.group.id}:${unlock.device.id}`,
+      request: unlock,
+      t,
+      onUnlock: async (token) => {
+        await device.unlock(unlock.group.id, token)
+        bindDevice(unlock.device)
+      },
+      onClose: () => {
+        setUnlock(undefined)
+        setFailure(t('creation.unlock.cancelled', { name: unlock.group.name }))
+      },
+    }),
   )
+}
+
+/** The token field's metrics, copied from dsh's own rename input. */
+const unlockInputStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  width: '100%',
+  height: 44,
+  padding: '7px 14px',
+  border: '0.5px solid var(--dsw-alias-border-l4)',
+  borderRadius: 'var(--dsw-radius-lg)',
+  outline: 'none',
+  background: 'transparent',
+  fontSize: 14,
+  fontWeight: 400,
+  lineHeight: '22px',
+  color: 'var(--dsw-alias-label-primary)',
+}
+
+/** The refusal line under the field, in dsh's own error ink. */
+const unlockErrorStyle: CSSProperties = {
+  marginTop: 8,
+  fontSize: 12,
+  lineHeight: '18px',
+  color: 'var(--dsw-alias-state-error-primary)',
+}
+
+/**
+ * The token box for a device whose credential sits behind a locked vault group.
+ *
+ * The refusal is not a dead end and not a reason to leave the page: the reader
+ * picked this device here, so the token that opens its group is taken here.
+ * A wrong token is answered by the host and shown beside the field; success
+ * closes the dialog through the caller, which retries the bind.
+ */
+export function UnlockDialog(props: {
+  request: UnlockRequest
+  onUnlock: (token: string) => Promise<void>
+  onClose: () => void
+  t: TranslateNS<'dshellMode'>
+}): ReactElement {
+  const { request, onUnlock, onClose, t } = props
+  const [token, setToken] = useState('')
+  const [error, setError] = useState<string | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const close = (): void => {
+    if (busy) return
+    onClose()
+  }
+  const confirm = (): void => {
+    if (token === '' || busy) return
+    setBusy(true)
+    setError(undefined)
+    void onUnlock(token).then(() => {
+      setBusy(false)
+    }, (reason: unknown) => {
+      setBusy(false)
+      setError(message(reason))
+    })
+  }
+  return createElement(Modal, {
+    open: true,
+    onClose: close,
+    closeLabel: t('creation.unlock.close'),
+    title: t('creation.unlock.title', { name: request.group.name }),
+    description: t('creation.unlock.detail', { name: request.group.name, device: request.device.name }),
+    footer: createElement('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
+      createElement(Button, { variant: 'outline', disabled: busy, onClick: close }, t('creation.unlock.cancel')),
+      createElement(Button, { variant: 'primary', disabled: token === '' || busy, onClick: confirm }, t('creation.unlock.confirm'))),
+  },
+    createElement('input', {
+      style: unlockInputStyle,
+      type: 'password',
+      value: token,
+      placeholder: t('creation.unlock.placeholder'),
+      'aria-label': t('creation.unlock.field'),
+      autoComplete: 'new-password',
+      // dsh's Modal moves the initial focus to the control carrying this.
+      'data-modal-autofocus': true,
+      disabled: busy,
+      onChange: (event: { target: { value: string } }) => { setToken(event.target.value); setError(undefined) },
+      onKeyDown: (event: { key: string; preventDefault(): void }) => {
+        if (event.key !== 'Enter') return
+        event.preventDefault()
+        confirm()
+      },
+    }),
+    error === undefined ? null : createElement('div', { style: unlockErrorStyle, role: 'alert' }, error))
+}
+
+/** What a refused bind turns into on the creation page. */
+export type BindRefusal =
+  | { readonly kind: 'locked'; readonly group: { readonly id: string; readonly name: string } }
+  | { readonly kind: 'failed'; readonly message: string }
+
+/**
+ * Classify a bind failure. A locked group is a door with a key, not a dead
+ * end: the caller opens the token dialog for it; anything else is reported as
+ * the host's refusal.
+ */
+export function bindRefusal(
+  error: unknown,
+  snapshot: { readonly lockedGroup?: { readonly id: string; readonly name: string } | undefined },
+): BindRefusal {
+  const group = snapshot.lockedGroup
+  if (group !== undefined) return { kind: 'locked', group }
+  return { kind: 'failed', message: message(error) }
 }
 
 /**

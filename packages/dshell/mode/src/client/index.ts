@@ -347,9 +347,7 @@ export function apply(ctx: Context): void {
           lockedGroup: { readonly id: string; readonly name: string } | undefined
         }
         bind(sessionId: string, deviceId: string | null): Promise<void>
-        revealInSettings(): boolean
         revealUnlockForSession(sessionId: string): boolean
-        requestUnlock(group: { readonly id: string; readonly name: string }): void
         lockedGroupForSession(sessionId: string): { readonly id: string; readonly name: string } | undefined
         unlock(groupId: string, token: string): Promise<void>
         bindingOf(sessionId: string): { deviceId: string } | undefined
@@ -404,7 +402,7 @@ export function apply(ctx: Context): void {
   const deviceForward: DeviceChoiceSeat = {
     snapshot: () => deviceSeat?.snapshot() ?? NO_DEVICES,
     bind: async (sessionId, deviceId) => { await deviceSeat?.bind(sessionId, deviceId) },
-    revealUnlock: group => deviceSeat?.revealUnlock(group) ?? false,
+    unlock: async (groupId, token) => { await deviceSeat?.unlock(groupId, token) },
     subscribe: (listener) => {
       deviceListeners.add(listener)
       return () => { deviceListeners.delete(listener) }
@@ -445,13 +443,10 @@ export function apply(ctx: Context): void {
       // The refusal travels to the caller: the creation page reports it, and
       // the session row's own button only needs the republish.
       bind: (sessionId: string, deviceId: string | null) => ssh.bind(sessionId, deviceId),
-      // Same two steps as the session row: name the group, then open the panel
-      // it lives in. The panel is what mounts the unlock box, so it has to be
-      // open before the request means anything.
-      revealUnlock: group => {
-        ssh.requestUnlock(group)
-        return ssh.revealInSettings()
-      },
+      // The creation page takes the token itself now and retries the bind once
+      // the group opens, so unlocking is the same vault call the settings card
+      // makes rather than a trip to the plugins panel.
+      unlock: async (groupId: string, token: string) => { await ssh.unlock(groupId, token) },
       subscribe: listener => ssh.subscribe(listener),
     }
     // Relay to whoever subscribed before the seat existed (see `deviceForward`).
@@ -1063,7 +1058,7 @@ export function apply(ctx: Context): void {
             device: {
               snapshot: () => deviceSeat?.snapshot() ?? NO_DEVICES,
               bind: (id: string, deviceId: string | null) => deviceSeat?.bind(id, deviceId) ?? Promise.reject(new Error('dshell-ssh is not composed')),
-              revealUnlock: group => deviceSeat?.revealUnlock(group) ?? false,
+              unlock: (groupId: string, token: string) => deviceSeat?.unlock(groupId, token) ?? Promise.reject(new Error('dshell-ssh is not composed')),
               subscribe: (listener: () => void) => deviceSeat?.subscribe(listener) ?? (() => {}),
             },
             presets,
